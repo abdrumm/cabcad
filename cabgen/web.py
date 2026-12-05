@@ -587,6 +587,16 @@ RUN_CSS = """
   .actions { display: flex; flex-wrap: wrap; gap: .5rem; }
   .actions button { padding: .45rem 1.1rem; }
   .actions button.ghost { background: transparent; color: inherit; }
+  .actions a.btn { font: inherit; font-weight: 600; font-size: .95em; padding: .45rem 1.1rem; border-radius: 6px;
+                   border: 1px solid #8886; background: transparent; color: inherit; text-decoration: none; }
+  .actions a.btn:hover { border-color: var(--accent); }
+  .shelfform .opts { margin-top: .6rem; }
+  .shelfform select { width: auto; max-width: 100%; padding: .25rem .45rem; font-size: .9rem; }
+  .shelfform input[type=text].wide { width: min(19rem, 100%); font-size: .85rem; padding: .3rem .5rem; }
+  .shelfform .cnt { width: 4.6rem; font-size: .9rem; padding: .25rem .4rem; }
+  .shelfform details summary { cursor: pointer; font-size: .8rem; opacity: .7; }
+  #shelfplan { margin: .8rem 0 0; font-size: .9rem; }
+  #shelfplan b { font-variant-numeric: tabular-nums; }
   .arpanel { border: 1px solid var(--line, #8885); border-radius: 12px;
              padding: clamp(.5rem, 1.5vw, 1rem); margin: .9rem 0; min-width: 0; max-width: 100%; }
   .arpanel h2 { margin: .2rem 0 .4rem; }
@@ -1297,6 +1307,7 @@ def _run_fields(view: dict) -> str:
 <button type="submit">Omacad</button>
 <button type="submit" class="ghost" formaction="/carpenter-2d" formtarget="_blank" title="11x17 drawing set: elevations, the countertop page, and one page per style">Carpenter 2D</button>
 <button type="submit" class="ghost" formaction="/counter-2d" formtarget="_blank" title="One 11x17 page of the countertop only, laminate or solid surface">Countertop 2D</button>
+<a class="btn ghost" href="/shelf" title="A stand-alone shelf on Rakks brackets: one-page 2D drawing and parts list">Shelf</a>
 <button type="submit" class="ghost" formaction="/front-view" formtarget="_blank" title="Front elevation of the whole run, as its own page for the CE pipeline, with links to the render and the AR files">Front view</button>
 <button type="submit" class="ghost" formaction="/ar" title="Build the job for AR on a phone (iPhone and Android)">AR view</button>
 <button type="submit" class="ghost" formaction="/email-ar" title="Write a draft email to Brook with the AR files (USDZ and GLB) and open the folder. Nothing is sent.">Email AR to me</button>
@@ -1560,6 +1571,138 @@ def _handle_counter_2d(form: dict, out_dir: Path) -> tuple[bytes | None, str]:
     except (KitchenError, RuntimeError, OSError) as exc:
         return None, _run_page(view, error=f"countertop 2D: {exc}")
     return files["pdf"].read_bytes(), ""
+
+
+
+# --------------------------------------------------------------------------- shelf (Dec 5, 2026)
+def _pills(prefix: str, items, checked: set) -> str:
+    out = ""
+    for key, label in items:
+        out += (f'<input type="checkbox" id="{prefix}{key}" name="{prefix}{key}" value="1"'
+                f'{" checked" if key in checked else ""}><label for="{prefix}{key}">{html.escape(label)}</label>')
+    return f'<span class="pills">{out}</span>'
+
+
+def shelf_view(form: dict | None) -> dict:
+    """Values for the shelf form. Nothing posted yet: 3/4" birch, laminate both faces, F/L/R banded."""
+    from .shelf import DEFAULT_BRACKET, DEFAULT_INSET
+    if form is None:
+        form = {"lam_top": "1", "lam_bottom": "1", "eb_F": "1", "eb_L": "1", "eb_R": "1"}
+    g = lambda k, d="": str(form.get(k, d) or d)
+    return dict(
+        job=g("job"), client=g("client"), job_no=g("job_no"), rev=g("rev", "A"), location=g("location"),
+        length=g("length"), depth=g("depth"), thick=g("thick", "0.75"), core=g("core", "Birch plywood"),
+        lam_top=bool(form.get("lam_top")), lam_bottom=bool(form.get("lam_bottom")),
+        lam_color=g("lam_color"), lam_grade=g("lam_grade", "Post Form Grade"), edges={e for e in "FBLR" if form.get(f"eb_{e}")},
+        bracket=g("bracket", DEFAULT_BRACKET), bracket_color=g("bracket_color", "White"),
+        bracket_count=g("bracket_count"), inset=g("inset", f"{DEFAULT_INSET:g}"))
+
+
+SHELF_JS = r"""<script>
+(function () {
+  const f = document.getElementById('shelfform'), out = document.getElementById('shelfplan');
+  const cnt = document.getElementById('bracket_count');
+  let timer = null;
+  async function check() {
+    const L = parseFloat(f.length.value), D = parseFloat(f.depth.value);
+    if (!(L > 0 && D > 0)) { out.hidden = true; return; }
+    try {
+      const r = await fetch('/shelf-check', {method: 'POST', body: new URLSearchParams(new FormData(f))});
+      const d = await r.json();
+      if (d.error) { out.hidden = false; out.className = 'warn'; out.textContent = d.error; return; }
+      cnt.placeholder = 'auto ' + d.suggested;
+      out.hidden = false; out.className = '';
+      out.innerHTML = '<b>' + d.count + '</b> bracket' + (d.count === 1 ? '' : 's') +
+        ' at <b>' + d.positions.join('", ') + '"</b> from the left end (rough; studs decide).';
+      for (const t of d.flags.concat(d.warnings)) {
+        const p = document.createElement('p'); p.className = 'warn'; p.textContent = t; out.appendChild(p);
+      }
+    } catch (e) { out.hidden = true; }
+  }
+  f.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(check, 250); });
+  check();
+})();
+</script>"""
+
+
+def _shelf_form(view: dict, error: str = "") -> str:
+    from .shelf import BRACKETS, BRACKET_COLORS, CORES, DEFAULT_INSET, LAM_GRADES
+    h = html.escape
+    sel = lambda name, cur, choices, label: (
+        f'<select id="{name}" name="{name}" aria-label="{h(label)}">'
+        + "".join(f'<option value="{h(c)}"{" selected" if c == cur else ""}>{h(c)}</option>' for c in choices)
+        + "</select>")
+    num = lambda name, label, unit, hint="": _num_opt(name, label, view[name], unit, 0, 300, hint)
+    err = f'<p class="warn">{h(error)}</p>' if error else ""
+    return f"""{RUN_CSS}
+<form method="post" action="/shelf-2d" class="cc shelfform" id="shelfform">
+<header class="bar">
+<div class="brand">CabCad<span class="muted">shelf</span></div>
+<div class="actions">
+<button type="submit" formaction="/shelf-2d" formtarget="_blank" title="One 11x17 page for the shop and the installers: top, front and side views, edge detail, bracket spots, notes">Shelf 2D</button>
+<button type="submit" class="ghost" formaction="/shelf-parts" formtarget="_blank" title="Parts and materials: shelf, laminate area, edge band, brackets, special-order flags, QuickBase-style text">Parts list</button>
+<a class="btn ghost" href="/run">Kitchen run</a>
+</div>
+</header>
+<section class="jobline" aria-label="Job">
+<label>Job<input type="text" name="job" value="{h(view['job'])}" placeholder="Major Tool Plant P20 Remodel"></label>
+<label>Client<input type="text" name="client" value="{h(view['client'])}" placeholder="Client name"></label>
+<label class="sm">Job no.<input type="text" name="job_no" value="{h(view['job_no'])}"></label>
+<label class="sm">Rev<input type="text" name="rev" value="{h(view['rev'])}"></label>
+<label>Location<input type="text" name="location" value="{h(view['location'])}" placeholder="Area A, break area"></label>
+</section>
+{err}
+<section class="opts" aria-label="Size">
+{num("length", "Length", "in")}{num("depth", "Depth", "in")}{num("thick", "Thickness", "in")}
+<div class="opt"><span class="optlabel">Core</span>{sel("core", view["core"], CORES, "Core")}</div>
+</section>
+<section class="opts" aria-label="Laminate and edge band">
+<div class="opt"><span class="optlabel">Laminate</span>
+{_pills("lam_", (("top", "Top"), ("bottom", "Bottom")), {k for k, on in (("top", view["lam_top"]), ("bottom", view["lam_bottom"])) if on})}
+{sel("lam_grade", view["lam_grade"], list(LAM_GRADES), "Laminate grade")}
+<input type="text" class="wide" name="lam_color" value="{h(view['lam_color'])}" aria-label="Laminate color" placeholder="color, blank = unchosen"></div>
+<div class="opt"><span class="optlabel">Edge band</span>
+{_pills("eb_", (("F", "Front"), ("B", "Back"), ("L", "Left"), ("R", "Right")), view["edges"])}</div>
+</section>
+<section class="opts" aria-label="Brackets">
+<div class="opt"><span class="optlabel">Bracket</span>{sel("bracket", view["bracket"], list(BRACKETS), "Bracket model")}
+{sel("bracket_color", view["bracket_color"], BRACKET_COLORS, "Bracket color")}</div>
+<div class="opt"><span class="optlabel">Count</span><input type="number" class="cnt" id="bracket_count" name="bracket_count" min="1" max="20" step="1" value="{h(view['bracket_count'])}" placeholder="auto" aria-label="Bracket count"></div>
+<details class="opt"><summary>More</summary>
+<div class="opt"><span class="optlabel">Inset, end to bracket centre</span><div class="w"><input type="number" name="inset" min="1" max="24" step="0.5" value="{h(view['inset'])}"><span>in (default {DEFAULT_INSET:g})</span></div></div></details>
+</section>
+<div id="shelfplan" hidden></div>
+<p class="foot">3/4" birch, laminate top and bottom, edge band front, left and right, on Rakks brackets. A sheet longer than 8 ft is flagged as a special order on the drawing and the parts list. The PDFs are saved in out/shelf/ beside the form.</p>
+</form>
+{SHELF_JS}"""
+
+
+def _handle_shelf(form: dict, out_dir: Path, what: str) -> tuple[bytes | None, str, str]:
+    """what: '2d' (PDF) or 'parts' (markdown). Returns (body, content type, error page)."""
+    from .shelf import Shelf, ShelfError, form_dict, parts_md, plan
+    from .shelf_sheet import write_shelf
+
+    view = shelf_view(form)
+    try:
+        sh = Shelf.from_dict(form_dict(form))
+        files = write_shelf(sh, out_dir / "shelf")
+    except (ShelfError, RuntimeError, OSError) as exc:
+        return None, "", _shelf_form(view, error=str(exc))
+    if what == "2d":
+        return files["pdf"].read_bytes(), "application/pdf", ""
+    return files["parts_md"].read_bytes(), "text/plain; charset=utf-8", ""
+
+
+def _shelf_check(form: dict) -> dict:
+    from .shelf import Shelf, ShelfError, form_dict, plan, sheet_requirements, suggest_count
+    try:
+        sh = Shelf.from_dict(form_dict(form))
+    except ShelfError as exc:
+        return {"error": str(exc)}
+    pl = plan(sh)
+    return {"count": pl.count, "suggested": suggest_count(sh.length, sh.inset),
+            "positions": [f"{x:g}" for x in pl.positions],
+            "flags": sheet_requirements(sh, pl), "warnings": pl.warnings + pl.notes}
 
 
 def _handle_photo(form: dict, out_dir: Path) -> tuple[bytes | None, str]:
@@ -1828,6 +1971,9 @@ def _make_handler(out_dir: Path, host: str = "127.0.0.1", port: int = 8777):
             if path == "/single":
                 self._page(_form_html(defaults()))
                 return
+            if path == "/shelf":
+                self._page(_shelf_form(shelf_view(None)))
+                return
             if path.startswith("/files/"):
                 name = Path(path[len("/files/"):]).name
                 target = (out_dir / name).resolve()
@@ -1886,6 +2032,16 @@ def _make_handler(out_dir: Path, host: str = "127.0.0.1", port: int = 8777):
                     self._page(page)
                 else:
                     self._send(pdf, "application/pdf")
+                return
+            if path in ("/shelf-2d", "/shelf-parts"):
+                body, ctype, page = _handle_shelf(form, out_dir, "2d" if path == "/shelf-2d" else "parts")
+                if body is None:
+                    self._page(page)
+                else:
+                    self._send(body, ctype)
+                return
+            if path == "/shelf-check":
+                self._send(json.dumps(_shelf_check(form)).encode("utf-8"), "application/json")
                 return
             if path == "/counter-2d":
                 pdf, page = _handle_counter_2d(form, out_dir)

@@ -242,6 +242,48 @@ def cmd_counter(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_shelf(args: argparse.Namespace) -> int:
+    """One-page Shelf 2D (PDF) plus the parts list, for a stand-alone shelf."""
+    import json
+
+    from .shelf import Shelf, ShelfError, UNCHOSEN
+    from .shelf_sheet import write_shelf
+
+    try:
+        base: dict = json.loads(Path(args.spec).read_text(encoding="utf-8")) if args.spec else {}
+        given = dict(
+            length=args.length, depth=args.depth, thick=args.thick, core=args.core,
+            lam_color=args.lam_color, lam_grade=args.lam_grade, bracket=args.bracket, bracket_color=args.bracket_color,
+            bracket_count=args.brackets, inset=args.inset, job=args.job, job_no=args.job_no,
+            client=args.client, rev=args.rev, location=args.location)
+        base.update({k: v for k, v in given.items() if v is not None})
+        if args.lam_color and args.lam_color.lower() == "unchosen":
+            base["lam_color"] = UNCHOSEN
+        if args.no_lam_top:
+            base["lam_top"] = False
+        if args.no_lam_bottom:
+            base["lam_bottom"] = False
+        if args.edges is not None:
+            base["edges"] = args.edges
+        if not base.get("length") or not base.get("depth"):
+            raise ShelfError("Give --length and --depth (inches), or a --spec file that has them.")
+        sh = Shelf.from_dict(base)
+        files = write_shelf(sh, Path(args.out), args.stem, png=True)
+    except (ShelfError, TypeError, OSError, RuntimeError) as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    pl = files["plan"]
+    print(f"  {files['pdf']}")
+    print(f"  {files['png']}")
+    print(f"  {files['parts_md']}")
+    print(f"  {files['parts_csv']}")
+    print(f"  {pl.count} brackets at " + ", ".join(f'{x:g}"' for x in pl.positions) + " from the left end (rough)")
+    from .shelf import sheet_requirements
+    for line in sheet_requirements(sh, pl) + pl.warnings:
+        print(f"  ! {line}")
+    return 0
+
+
 def cmd_render(args: argparse.Namespace) -> int:
     from .client_sheet import load_job
     from .kitchen import KitchenError
@@ -370,6 +412,30 @@ def build_parser() -> argparse.ArgumentParser:
     ct.add_argument("--name", default=None, help="job name on the page (default: file name)")
     ct.add_argument("--stem", default=None, help="output file name stem")
     ct.set_defaults(func=cmd_counter)
+
+    sf = sub.add_parser("shelf", help="one-page Shelf 2D drawing and parts list for a stand-alone shelf")
+    sf.add_argument("--length", type=float, default=None, help="inches (required unless --spec has it)")
+    sf.add_argument("--depth", type=float, default=None, help="inches")
+    sf.add_argument("--thick", type=float, default=None, help='core thickness, inches (default 3/4")')
+    sf.add_argument("--core", default=None, help="default Birch plywood")
+    sf.add_argument("--lam-color", default=None, help="laminate colour; blank or 'unchosen' = stock white/black pricing")
+    sf.add_argument("--lam-grade", default=None, help="Post Form Grade (default), Vertical Grade or Horizontal Grade")
+    sf.add_argument("--no-lam-top", action="store_true", help="no laminate on the top")
+    sf.add_argument("--no-lam-bottom", action="store_true", help="no laminate on the bottom")
+    sf.add_argument("--edges", default=None, help="edge band sides from F B L R (default FLR)")
+    sf.add_argument("--bracket", default=None, help="Rakks model (default EH-1212)")
+    sf.add_argument("--bracket-color", default=None, help="default White")
+    sf.add_argument("--brackets", type=int, default=None, help="bracket count (default: suggested)")
+    sf.add_argument("--inset", type=float, default=None, help="end of shelf to the end bracket centre (default 6)")
+    sf.add_argument("--job", default=None, help="job name on the sheet")
+    sf.add_argument("--job-no", default=None)
+    sf.add_argument("--client", default=None)
+    sf.add_argument("--rev", default=None)
+    sf.add_argument("--location", default=None, help="where it goes, e.g. Area A")
+    sf.add_argument("--spec", default=None, help="JSON of the same fields (a saved <stem>.json)")
+    sf.add_argument("--out", default="out/shelf")
+    sf.add_argument("--stem", default=None, help="output file name stem (default <job no>-shelf)")
+    sf.set_defaults(func=cmd_shelf)
 
     rd = sub.add_parser("render", help="client render (PNG) of a kitchen sheet, logo in the corner")
     rd.add_argument("sheet", help="kitchen CSV")

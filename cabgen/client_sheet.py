@@ -737,7 +737,7 @@ def _identity_block(svg: Svg, job: Job, date: str, drawing: str, page: str,
         ("SHEET", sheet),
         ("SCALE", scale or "per view"),
         ("QTY", cabinets or f"{nb + nu} ({nb} base, {nu} upper)"),
-        ("COUNTER", kind),
+        st.get("block_last") or ("COUNTER", kind),   # a shelf sheet swaps this one
     ]
     col_w = (w - 2 * pad) / 2
     for i, (label, value) in enumerate(facts):
