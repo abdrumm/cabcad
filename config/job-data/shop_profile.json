@@ -1,0 +1,56 @@
+{
+  "_note": "Default shop hardware and casework rules. This is data, not code: a shop swaps this file (or points CABCAD_SHOP_PROFILE at another) without changing Python. Coppinger's values come from config/job-data/shop_standards.md (Archie's shop spec sheet, page 2 of his drawings), filed Dec 5, 2026 (Brook, t848u).",
+  "source": "config/job-data/shop_standards.md",
+  "hardware": {
+    "hinge": {
+      "mfr": "Blum",
+      "model": "71T5550",
+      "desc": "120° Clip top overlay hinge",
+      "finish": "",
+      "unit": "ea",
+      "per": "door",
+      "per_qty": 2,
+      "note": "2 per door; shop standard (shop spec sheet)"
+    },
+    "plate": {
+      "mfr": "Blum",
+      "model": "173H7130",
+      "desc": "Mounting plate, 3 mm",
+      "finish": "",
+      "unit": "ea",
+      "per": "hinge",
+      "per_qty": 1,
+      "note": "one per hinge; shop standard (shop spec sheet)"
+    },
+    "pull": {
+      "mfr": "shop stock",
+      "model": "shop stock",
+      "desc": "4\" satin chrome wire pull",
+      "finish": "satin chrome",
+      "unit": "ea",
+      "per": "front",
+      "per_qty": 1,
+      "note": "one per door and drawer front; shop standard, no vendor part number on the spec sheet"
+    },
+    "slide": {
+      "mfr": "shop stock",
+      "model": "DS-PRO30",
+      "desc": "20\" 100 lb drawer slides, per pair",
+      "finish": "",
+      "unit": "pr",
+      "per": "drawer",
+      "per_qty": 1,
+      "note": "one pair per drawer box; shop standard (shop spec sheet)"
+    }
+  },
+  "rules": {
+    "adjustable_shelf": {
+      "material": "white melamine",
+      "default_thick": 0.75,
+      "max_width_at_default": 36.0,
+      "thick_over_max": 1.0,
+      "banding": "white 1 mm",
+      "note": "Adjustable melamine shelves in cabinets: 3/4\" up to 36\" wide; over 36\" wide must be 1\" thick. Does not apply to a fixed special (a stand-alone wall shelf)."
+    }
+  }
+}

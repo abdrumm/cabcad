@@ -23,6 +23,7 @@ from pathlib import Path
 
 from .cutlist import to_csv
 from .model3d import Box, HoleSpec, build_model
+from .shop_profile import shelf_rule_warnings
 from .params import (
     BASE_DEPTH, STYLE_PRESETS, TOE_KICK_H, TOE_KICK_MAX, TOE_KICK_RECESS, Params, base_case_height,
     door_rule_warnings, enforce_upper_door_limit, min_width,
@@ -297,7 +298,7 @@ def layout_text(cabs: list[Cab], settings: dict) -> str:
         "sit on the same wall as the deepest base.",
         "",
     ]
-    warns = [w for cab in cabs for w in door_rule_warnings(cab.params)]
+    warns = [w for cab in cabs for w in door_rule_warnings(cab.params) + shelf_rule_warnings(cab.params)]
     if warns:
         lines.append("Shop-standard warnings:")
         lines.extend(f"- {w}" for w in warns)
@@ -700,7 +701,7 @@ def write_kitchen(sheet: Path, out_dir: Path, name: str, show: bool,
     apply_discovered_rules(cabs, settings)
     for cab in cabs:
         enforce_upper_door_limit(cab.params)
-    door_warns = [w for cab in cabs for w in door_rule_warnings(cab.params)]
+    door_warns = [w for cab in cabs for w in door_rule_warnings(cab.params) + shelf_rule_warnings(cab.params)]
     boxes, holes, parts = scene_of(cabs, settings)
     from .finishes import paint_boxes
     paint_boxes(boxes, settings)

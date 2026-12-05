@@ -1,8 +1,8 @@
 """The HARDWARE table drawn on every carpenter-facing page (Brook, Dec 5, 2026).
 
-Qty, maker, exact model number, finish. A line whose model is unknown prints "model TBD" and a
-line that comes from the shop's usual picks prints "(confirm)", both in the sheet's one warning
-colour, so a guess never reads as a part number. One function draws it on any 11x17 page.
+Qty, maker, exact model number, finish. A line whose model is unknown prints "model TBD" in the
+sheet's one warning colour. A confirmed shop-standard model (from the shop profile) prints as an
+ordinary line, with no "(confirm)" and not in red. One function draws it on any 11x17 page.
 """
 
 from __future__ import annotations

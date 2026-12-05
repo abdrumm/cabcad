@@ -1215,9 +1215,9 @@ def _render(job: Job, date: str | None = None, page: str = "") -> Svg:
 def _hardware_block(svg: Svg, lines: list, x: float, y: float, w: float, h: float, title: str) -> None:
     """HARDWARE table plus its caveat: qty, maker, exact model, finish. Unknown models say TBD."""
     yb = hardware_table(svg, lines, x, y, w, max_h=max(0.8, h - 0.42), title=title)
-    if any(ln.get("status") for ln in lines):
-        note_block(svg, "NOTE:", "red = model not on file (TBD) or the shop's usual pick from the "
-                   "estimate library: confirm the part number before ordering or pulling hardware.",
+    if any(ln.get("status") in ("TBD", "VERIFY", "confirm") for ln in lines):
+        note_block(svg, "NOTE:", "red = model not on file (TBD), or a part still marked confirm. "
+                   "Shop-standard hinges, plates, pulls and slides print in the ordinary colour.",
                    x, yb + 0.06, w, size=0.08)
 
 

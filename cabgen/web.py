@@ -2359,23 +2359,25 @@ def _drawer_pick(style_name: str, i: int, row: dict, card_off: bool, num=None) -
 
 
 def _upper_door_form_warnings(view: dict) -> list[str]:
-    """Warnings for 1-door uppers the form is about to build wider than 24\"."""
+    """Warnings for 1-door uppers over 24", and for adjustable shelves over 36" that are still 3/4"."""
+    from .shop_profile import shelf_rule_warnings
     notes: list[str] = []
-    row = view["uppers"]
-    for i in range(1, int(row["count"]) + 1):
-        raw = _at(row["widths"], i, "")
-        if str(raw).strip() == "":
-            continue
-        try:
-            width = float(raw)
-        except ValueError:
-            continue
-        style = str(_at(row["styles"], i, "upper")).strip().lower().replace(" ", "_").replace("-", "_")
-        resolved = STYLES.get(style)
-        if not resolved:
-            continue
-        p = Params(style=resolved, name=f"Upper {i}", width=width)
-        notes.extend(door_rule_warnings(p))
+    for row, default, label in ((view["uppers"], "upper", "Upper"), (view["bases"], "3drawer", "Base")):
+        for i in range(1, int(row["count"]) + 1):
+            raw = _at(row["widths"], i, "")
+            if str(raw).strip() == "":
+                continue
+            try:
+                width = float(raw)
+            except ValueError:
+                continue
+            style = str(_at(row["styles"], i, default)).strip().lower().replace(" ", "_").replace("-", "_")
+            resolved = STYLES.get(style)
+            if not resolved:
+                continue
+            p = Params(style=resolved, name=f"{label} {i}", width=width)
+            notes.extend(door_rule_warnings(p))
+            notes.extend(shelf_rule_warnings(p))
     return notes
 
 

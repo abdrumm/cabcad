@@ -10,9 +10,10 @@ Sources, by line:
     white ("Off-White" on rakks.com). The suffix and the list price come from the page's variation table.
   * Shelf fasteners: the McMaster-Carr numbers in "260709 shelf hardware purchase request draft
     2026-12-05" (Eddie's draft), copied as written. Pack sizes and the 25% spare rule are from that draft.
-  * Kitchen hinges and slides: the shop-typical items in the estimate library (Blum 71T5550 hinge,
-    173H7130 plate, DS-PRO 3.0 20" slide). Those are the shop's usual picks, not a per-job order, so
-    they print with "confirm". Pulls: stock wire pull, 4" centres. No model number is known.
+  * Kitchen hinges, plates, pulls and slides: the shop's default hardware profile
+    (`config/job-data/shop_profile.json`, from the shop spec sheet). Confirmed shop standards
+    print as ordinary lines (no "(confirm)", not in the warning colour). A model the profile
+    does not give still prints "model TBD" in the warning colour.
 """
 
 from __future__ import annotations
@@ -169,24 +170,16 @@ def kitchen_hardware(cabs) -> list[dict]:
             pulls += d + real_dr
     if not (doors or drawers or pulls):
         return []
+    from . import shop_profile as sp
     lines: list[dict] = []
-    ok = "from the estimate library (shop typical): confirm"
     if doors:
         hing = doors * 2
-        lines.append(dict(qty=hing, unit="ea", mfr="Blum", model="71T5550",
-                          desc="Clip top 120 degree overlay hinge", finish="nickel plated (confirm)",
-                          status="confirm", link="", note=f"2 per door x {doors} door(s); {ok}"))
-        lines.append(dict(qty=hing, unit="ea", mfr="Blum", model="173H7130",
-                          desc="Mounting plate, 3 mm", finish="", status="confirm", link="",
-                          note=f"one per hinge; {ok}"))
+        lines.append(sp.hw_line("hinge", hing, f"2 per door x {doors} door(s)"))
+        lines.append(sp.hw_line("plate", hing, f"one per hinge x {hing} hinge(s)"))
     if pulls:
-        lines.append(dict(qty=pulls, unit="ea", mfr="shop stock", model=TBD,
-                          desc='Wire pull, 4" centres (screw holes 4" c-c)', finish="TBD",
-                          status="TBD", link="", note="one per door and drawer front; no model number on file"))
+        lines.append(sp.hw_line("pull", pulls, f"{pulls} front(s)"))
     if drawers:
-        lines.append(dict(qty=drawers, unit="pr", mfr="TBD", model='DS-PRO 3.0, 20"',
-                          desc="Drawer slides, per pair", finish="", status="confirm", link="",
-                          note=f"one pair per drawer box; manufacturer not on file; {ok}"))
+        lines.append(sp.hw_line("slide", drawers, f"{drawers} drawer box(es)"))
     return lines
 
 

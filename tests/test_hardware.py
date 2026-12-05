@@ -54,16 +54,26 @@ def test_fastener_counts_scale_with_the_bracket_count():
     assert hw.shelf_hardware("EH-1212", "White", 7)[1]["packs"] == 2     # 28 stud screws: 2 packs of 25
 
 
-def test_kitchen_hinges_pulls_and_slides_mark_unknown_models():
+def test_kitchen_hardware_uses_the_shop_profile_and_is_not_flagged():
     from cabgen.client_sheet import load_job
     from pathlib import Path
-    job = load_job(Path("jobs/260698-trackside.csv"))
+    job = load_job(Path("jobs/sample-kitchen.csv"))
     lines = hw.kitchen_hardware(job.cabs)
     by = {ln["model"]: ln for ln in lines}
-    assert by["71T5550"]["qty"] == 16 and by["173H7130"]["qty"] == 16      # 8 doors x 2
-    assert by["71T5550"]["mfr"] == "Blum" and by["71T5550"]["status"] == "confirm"
-    pull = by[hw.TBD]
-    assert pull["qty"] == 8 and hw.line_flag(pull) and "4" in pull["desc"]
+    assert by["71T5550"]["qty"] == 16 and by["173H7130"]["qty"] == 16      # 8 doors x 2 (sample kitchen)
+    assert by["71T5550"]["mfr"] == "Blum" and by["71T5550"]["status"] == ""
+    assert "120" in by["71T5550"]["desc"] and "(confirm)" not in by["71T5550"]["desc"]
+    assert by["173H7130"]["status"] == "" and "3 mm" in by["173H7130"]["desc"].lower()
+    pull = by["shop stock"] if "shop stock" in by else next(ln for ln in lines if "pull" in ln["desc"].lower())
+    assert pull["qty"] == 15 and pull["model"] == "shop stock" and not hw.line_flag(pull)
+    assert "satin chrome" in pull["desc"].lower() and pull["finish"] == "satin chrome"
+    assert pull["status"] != "TBD" and hw.TBD not in pull["model"]
+    slide = by["DS-PRO30"]
+    assert slide["qty"] == 7  # 3+1+3 drawer boxes
+    assert slide["status"] == "" and not hw.line_flag(slide) and "20" in slide["desc"]
+    assert all(not hw.line_flag(ln) for ln in lines)
+    assert all("(confirm)" not in (ln["model"] + ln["desc"] + ln.get("finish", "") + ln.get("note", ""))
+               for ln in lines)
 
 
 def test_rakks_solid_matches_rakks_shipping_weights():
