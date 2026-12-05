@@ -20,8 +20,9 @@ SPLASH_NAMES = {"B": "Back", "L": "Left", "R": "Right"}
 SINK_KINDS = ("none", "undermount", "drop-in")
 SINK_LABELS = {"none": "None", "undermount": "Undermount", "drop-in": "Drop-in"}
 DEFAULT_SINK_BY = "sink by others"
-DEFAULT_SINK_POS = "Sink size TBA. Sink provided by plumber. We will deliver to you."
+DEFAULT_SINK_POS = "Sink by plumber; SSI cuts hole after sink received."
 _OLD_SINK_POS = "cutout per sink template"      # the old default said "location TBD, cutout per sink template"
+_OLD_SINK_POS_LONG = "sink size tba"            # previous long plumber/deliver note
 UNCHOSEN = "unchosen, quote midgrade"
 FINISH_NOTE = "Finishes are unchosen and quoted at mid-level pricing"
 DEFAULT_THICK = 1.5
@@ -96,7 +97,7 @@ class Top:
         self.sink = kind
         self.sink_by = " ".join((self.sink_by or "").split()) or DEFAULT_SINK_BY
         self.sink_pos = " ".join((self.sink_pos or "").split()) or DEFAULT_SINK_POS
-        if _OLD_SINK_POS in self.sink_pos.lower():          # items saved before the note changed
+        if _OLD_SINK_POS in self.sink_pos.lower() or _OLD_SINK_POS_LONG in self.sink_pos.lower():
             self.sink_pos = DEFAULT_SINK_POS
         self.sink_x = float(self.sink_x or 0)
         self.cab_off = float(self.cab_off or 0)
@@ -157,21 +158,20 @@ class Top:
         return f'sink centerline {fmt_in(self.sink_x)} from left edge' if self.sink_x > 0 else ""
 
     def sink_note(self) -> str:
-        """The note printed on the drawing and in the text: no cutout size or position is implied."""
-        loc = self.sink_loc_text()
-        tail = f"Cut sink hole after sink is received; {loc}." if loc else "Cut sink hole after sink is received."
-        return f"{self.sink_pos} {tail}"
+        """One short note for the drawing and the quote list. The centerline is a dimension, not prose."""
+        return self.sink_pos
 
     def sink_text(self) -> str:
         if not self.has_sink():
             return "none"
-        return f"{SINK_LABELS[self.sink]}. {self.sink_note()}"
+        loc = self.sink_loc_text()
+        return f"{SINK_LABELS[self.sink]}. {self.sink_note()}" + (f" {loc}." if loc else "")
 
     def sink_callout_lines(self) -> list[str]:
-        """Lines drawn under the plan: the kind, then the note."""
+        """One short line under the plan. The centerline is already dimensioned."""
         if not self.has_sink():
             return []
-        return [f"{SINK_LABELS[self.sink].upper()} SINK", self.sink_note()]
+        return [self.sink_note()]
 
     def sink_callout(self) -> str:
         """One line for the quote table."""

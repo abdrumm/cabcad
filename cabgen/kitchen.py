@@ -80,6 +80,28 @@ class KitchenError(ValueError):
     pass
 
 
+def truthy(value, default: bool = False) -> bool:
+    """CSV / form flag: 1, yes, y, true, on."""
+    if value is None or str(value).strip() == "":
+        return default
+    return str(value).strip().lower() in ("1", "yes", "y", "true", "on")
+
+
+def shop_cabs(cabs: list) -> list:
+    """Cabinets the shop builds. Existing cabinets are Hyatt/installer only."""
+    return [c for c in cabs if not getattr(c, "existing", False)]
+
+
+def existing_cabs(cabs: list) -> list:
+    return [c for c in cabs if getattr(c, "existing", False)]
+
+
+def existing_run(cabs: list) -> bool:
+    """True when every base in the run is an existing cabinet."""
+    bases = [c for c in cabs if c.run == "base"]
+    return bool(bases) and all(getattr(c, "existing", False) for c in bases)
+
+
 @dataclass
 class Cab:
     name: str
@@ -89,6 +111,7 @@ class Cab:
     y: float
     z: float
     gap_after: float
+    existing: bool = False
 
 
 def load_kitchen(path: Path) -> tuple[dict, list[dict]]:
@@ -110,9 +133,11 @@ def load_kitchen(path: Path) -> tuple[dict, list[dict]]:
                            "sheet_w", "sheet_l", "kerf",
                            "base_depth", "toe_kick_h", "toe_kick_recess", "counter_depth"):
                     settings[key] = _float(value, f"{path.name} {key}")
+                elif key == "sink_x":
+                    settings[key] = _float(value, f"{path.name} {key}")
                 elif key in ("base_walls", "filler_side", "counter", "splash_left", "splash_right",
                              "job", "client", "job_no", "rev", "line", "address", "site_contact", "site_phone",
-                             "finish_fronts", "finish_box", "finish_counter"):
+                             "finish_fronts", "finish_box", "finish_counter", "existing"):
                     settings[key] = value
             continue
         body.append(raw)
@@ -157,6 +182,7 @@ def place_kitchen(rows: list[dict], settings: dict, source: str = "kitchen") -> 
         z = _optional(row.get("z"), f"{source} line {number} z")
         x = _optional(row.get("x"), f"{source} line {number} x")
         gap = _optional(row.get("gap_after"), f"{source} line {number} gap_after") or 0.0
+        existing = truthy(row.get("existing"), truthy(settings.get("existing")))
         if run == "upper" and gap:
             raise KitchenError(f"{source} line {number}: uppers never get a filler, so leave gap_after blank")
         drawer_h = _optional(row.get("drawer_front_h"), f"{source} line {number} drawer_front_h")
@@ -188,7 +214,7 @@ def place_kitchen(rows: list[dict], settings: dict, source: str = "kitchen") -> 
                     0.0, float(settings["counter_depth"]) - params.depth)
         draft.append({
             "name": name, "params": params, "run": run,
-            "x": x, "z": z, "gap_after": gap,
+            "x": x, "z": z, "gap_after": gap, "existing": existing,
             "left": (row.get("left") or "").strip(),
             "right": (row.get("right") or "").strip(),
         })
@@ -214,6 +240,7 @@ def place_kitchen(rows: list[dict], settings: dict, source: str = "kitchen") -> 
         placed.append(Cab(
             name=item["name"], params=item["params"], run=item["run"],
             x=item["x"], y=y, z=item["z"], gap_after=item["gap_after"],
+            existing=bool(item.get("existing")),
         ))
     return placed
 
@@ -299,6 +326,13 @@ def layout_text(cabs: list[Cab], settings: dict) -> str:
         "",
     ]
     warns = [w for cab in cabs for w in door_rule_warnings(cab.params) + shelf_rule_warnings(cab.params)]
+    existing = existing_cabs(cabs)
+    if existing:
+        lines.append("Existing cabinets (Hyatt / installer only; omitted from shop drawings, "
+                     "cut list and packing list):")
+        lines.extend(f"- {c.name}, {c.run}, {fmt_in(c.params.width)}" for c in existing)
+        lines.append("")
+    shop = shop_cabs(cabs)
     if warns:
         lines.append("Shop-standard warnings:")
         lines.extend(f"- {w}" for w in warns)
@@ -504,6 +538,10 @@ def group_sheet(cabinets: list[dict], settings: dict | None = None) -> str:
             lines.append(f"# counter={settings['counter']}")
             lines.append(f"# splash_left={settings.get('splash_left', 'yes')}")
             lines.append(f"# splash_right={settings.get('splash_right', 'yes')}")
+        if truthy(settings.get("existing")):
+            lines.append("# existing=1")
+        if settings.get("sink_x"):
+            lines.append(f"# sink_x={settings['sink_x']:g}")
         for key in JOB_TEXT_KEYS:
             if settings.get(key):
                 lines.append(f"# {key}={settings[key]}")
@@ -557,7 +595,7 @@ def group_settings(form: dict) -> dict:
         raise KitchenError(
             f"countertop depth {counter_depth:g} is less than the base case depth "
             f"{base_depth:g}; a top cannot be shallower than the case it sits on")
-    return {
+    out = {
         **text,
         "counter": counter,
         **splash,
@@ -573,7 +611,12 @@ def group_settings(form: dict) -> dict:
         "toe_kick_recess": _base_size(
             form.get("toe_kick_recess"), "toe kick depth from the case front", 0.0, 12.0),
         "counter_depth": counter_depth,
+        "existing": "1" if truthy(form.get("existing")) else "",
     }
+    sink_raw = str(form.get("sink_x") or "").strip()
+    if sink_raw:
+        out["sink_x"] = _float(sink_raw, "sink centerline")
+    return out
 
 
 def _base_size(cell, label: str, least: float, most: float) -> float | None:
@@ -702,35 +745,46 @@ def write_kitchen(sheet: Path, out_dir: Path, name: str, show: bool,
     for cab in cabs:
         enforce_upper_door_limit(cab.params)
     door_warns = [w for cab in cabs for w in door_rule_warnings(cab.params) + shelf_rule_warnings(cab.params)]
-    boxes, holes, parts = scene_of(cabs, settings)
-    from .finishes import paint_boxes
-    paint_boxes(boxes, settings)
+    shop = shop_cabs(cabs)
     out_dir.mkdir(parents=True, exist_ok=True)
     from .counter import build_counter, counter_text
-    counter = build_counter(cabs, settings)
+    # Existing cabinets are not shop work; their tops are quoted separately.
+    counter = build_counter(shop, settings) if shop else None
     stem = name.lower().replace(" ", "-") or "kitchen"
+    from .cutlist import to_csv
+    (out_dir / f"{stem}-layout.md").write_text(layout_text(cabs, settings), encoding="utf-8")
+    if not shop:
+        (out_dir / f"{stem}-cutlist.csv").write_text(
+            "name,qty,material,thk,width,length,notes\n", encoding="utf-8")
+        extra = "".join(f"\n! {w}" for w in door_warns)
+        return True, (
+            f"{name}: existing cabinets only (Hyatt / installer front view); "
+            f"no shop cut list or nest\n  {out_dir / f'{stem}-layout.md'}{extra}"
+        )
+    boxes, holes, parts = scene_of(shop, settings)
+    from .finishes import paint_boxes
+    paint_boxes(boxes, settings)
     from .nest_project import KERF, SHEET_L, SHEET_W, NestError, nest_project, write_project_nest
     kerf = float(settings.get("kerf", KERF))
     try:
-        groups = nest_project(cabs, float(settings.get("sheet_w", SHEET_W)),
+        groups = nest_project(shop, float(settings.get("sheet_w", SHEET_W)),
                               float(settings.get("sheet_l", SHEET_L)), kerf,
                               extra=counter.parts() if counter else None)
     except NestError as exc:
         extra = "".join(f"\n! {w}" for w in door_warns)
         return False, f"nesting: {exc}{extra}"
     from . import jobheader as jh
-    nest_files = write_project_nest(groups, out_dir, stem, name, cabs, kerf, header=jh.from_settings(settings, settings.get("job") or ""))
+    nest_files = write_project_nest(groups, out_dir, stem, name, shop, kerf, header=jh.from_settings(settings, settings.get("job") or ""))
     counter_path = out_dir / f"{stem}-counter.md"
     if counter:
         counter_path.write_text(counter_text(counter, header=jh.from_settings(settings, settings.get("job") or "")), encoding="utf-8")
         nest_files.append(counter_path)
     elif counter_path.exists():
         counter_path.unlink()
-    (out_dir / f"{stem}-layout.md").write_text(layout_text(cabs, settings), encoding="utf-8")
     (out_dir / f"{stem}-cutlist.csv").write_text(to_csv(parts), encoding="utf-8")
     model = out_dir / f"{stem}.omacad"
     from .omacad_export import export_scene
-    ok, msg = export_scene(name, boxes, holes, model, row_labels(cabs))
+    ok, msg = export_scene(name, boxes, holes, model, row_labels(shop))
     if not ok:
         extra = "".join(f"\n! {w}" for w in door_warns)
         return False, f"{msg}{extra}"

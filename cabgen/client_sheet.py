@@ -20,7 +20,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .kitchen import (
-    apply_discovered_rules, end_facts, load_kitchen, place_kitchen, scene_of,
+    apply_discovered_rules, end_facts, existing_run, load_kitchen, place_kitchen,
+    scene_of, shop_cabs,
 )
 from .nest_project import cabinet_codes
 from .params import STYLE_PRESETS, door_rule_warnings, enforce_upper_door_limit
@@ -304,7 +305,9 @@ def front_elevation(svg: Svg, job: Job, box) -> None:
     x1 = max(s[1] for s in spans)
     top = max(c.z + c.params.height for c in job.cabs)
     s, _words = _scale(x1 - x0, top, bw - 2.6, bh - 2.2)
-    _heading(svg, bx, by + 0.2, "FRONT ELEVATION")
+    existing = existing_run(job.cabs)
+    title = "EXISTING CABINETS" if existing else "FRONT ELEVATION"
+    _heading(svg, bx, by + 0.2, title)
     ox = bx + 0.6 + (bw - 2.6 - (x1 - x0) * s) / 2 - x0 * s
     floor = by + 1.25 + top * s
     X = lambda x: ox + x * s
@@ -355,6 +358,28 @@ def front_elevation(svg: Svg, job: Job, box) -> None:
             _hdim(svg, X(job.filler[0]), X(job.filler[1]), y, "", size=0.07)
         _hdim(svg, X(span_b[0]), X(span_b[1]), y + 0.42, "bases " + ft_in(span_b[1] - span_b[0]),
               size=0.13)
+        if existing and job.counter:
+            ct = job.counter
+            _hdim(svg, X(ct.x0), X(ct.x1), y + 0.84, "top " + fmt_in(ct.length), size=0.13)
+            # Finished-end ticks at open ends of the top
+            top_z = ct.top_z
+            for open_end, x in ((ct.left_open, ct.x0), (ct.right_open, ct.x1)):
+                if open_end:
+                    svg.text(X(x) + (0.08 if x == ct.x0 else -0.08), Z(top_z) - 0.18,
+                             "FE", size=0.12, anchor="start" if x == ct.x0 else "end",
+                             weight="bold", fill=INK)
+            sink_x = float((job.settings or {}).get("sink_x") or 0)
+            if sink_x > 0:
+                sx = X(ct.x0 + sink_x)
+                svg.line(sx, Z(top_z) - 0.55, sx, Z(0) - 0.1, stroke=INK, sw=0.01, dash="0.08,0.06")
+                svg.text(sx + 0.08, Z(top_z) - 0.38, "CL SINK", size=0.09, weight="bold", fill=INK)
+                _hdim(svg, X(ct.x0), sx, Z(top_z) - 0.58, fmt_in(sink_x), size=0.10)
+        if existing:
+            # Second, on-drawing label so the sheet cannot be mistaken for shop work.
+            mid = (span_b[0] + span_b[1]) / 2
+            label_y = floor + (1.72 if job.counter else 1.15)
+            svg.text(X(mid), label_y, "EXISTING CABINETS", size=0.16, anchor="middle",
+                     weight="bold", fill=INK)
     if span_u:
         utop = max(c.z + c.params.height for c in job.uppers)
         for c in job.uppers:
@@ -1127,9 +1152,33 @@ def counter_page(job: Job, date: str, page: str) -> Svg:
     return svg
 
 
+def shop_job(job: Job) -> Job | None:
+    """The same job with existing cabinets removed. None if nothing remains for the shop."""
+    keep = shop_cabs(job.cabs)
+    if len(keep) == len(job.cabs):
+        return job
+    if not keep:
+        return None
+    return job_from(keep, job.settings, job.name)
+
+
+def _no_shop_page(job: Job, date: str) -> Svg:
+    """Carpenter 2D placeholder when every cabinet is existing (Hyatt / installer only)."""
+    svg = Svg(PAGE_W, PAGE_H)
+    begin_sheet(svg, job, date, "Carpenter 2D", "1 of 1")
+    svg.text(M + 0.3, PAGE_H / 2, "No shop cabinets in this job.", size=0.22, fill=INK)
+    svg.text(M + 0.3, PAGE_H / 2 + 0.32,
+             "Existing cabinets are on the installer front view only.", size=0.14, fill=SOFT)
+    return svg
+
+
 def render_pages(job: Job, date: str | None = None) -> list[Svg]:
-    with palette_for(job):
-        return _render_pages(job, date)
+    shop = shop_job(job)
+    if shop is None:
+        date = date or _dt.date.today().strftime("%B %-d, %Y")
+        return [_no_shop_page(job, date)]
+    with palette_for(shop):
+        return _render_pages(shop, date)
 
 
 def _render_pages(job: Job, date: str | None = None) -> list[Svg]:

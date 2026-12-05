@@ -348,6 +348,8 @@ def group_view(form: dict | None) -> dict:
         "toe_kick_recess": f"{TOE_KICK_RECESS:g}",
         # Blank counter depth follows the case: the case depth plus the 1-1/2" front overhang.
         "counter_depth": "",
+        "existing": "",
+        "sink_x": "",
     }
     view["uppers"]["handles"] = _posted_handles(form, "uh", len(view["uppers"]["widths"]))
     view["bases"]["handles"] = _posted_handles(form, "bh", len(view["bases"]["widths"]))
@@ -369,6 +371,10 @@ def group_view(form: dict | None) -> dict:
         for key in ("counter", "splash_left", "splash_right"):
             if form.get(key):
                 view[key] = str(form.get(key)).strip()
+        if form.get("existing"):
+            view["existing"] = str(form.get("existing")).strip()
+        if form.get("sink_x") is not None:
+            view["sink_x"] = str(form.get("sink_x")).strip()
         for key in ("depth", "toe_kick_h", "toe_kick_recess", "counter_depth"):
             if form.get(key) is not None:
                 view[key] = str(form.get(key)).strip()
@@ -1385,6 +1391,7 @@ The base run has one case depth, toe kick and countertop depth; the case height 
 <div class="opt"><span class="optlabel">Base run ends</span>{_wall_radios(view["walls"])}</div>
 <div class="opt" id="filler-box"{filler_hidden}><span class="optlabel">Filler width</span>{filler_seg}<span class="optlabel">on the</span>{side_seg}</div>
 {_counter_fields(view)}
+<div class="check"><input type="checkbox" id="existing" name="existing" value="1"{' checked' if view.get('existing') in ('1','yes','true','on') else ''}><label for="existing">Existing cabinets — installer front view only, not on shop drawings</label></div>
 </section>
 {_base_size_fields(view)}
 {_finish_fields(view)}
