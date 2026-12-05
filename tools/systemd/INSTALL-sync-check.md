@@ -4,7 +4,8 @@
     systemctl --user daemon-reload
     systemctl --user enable --now cabcad-sync-check.timer cabcad-sync-resume.service
     systemctl --user enable cabcad-sync-check.service
-Laptop: edit REPOS at top of script if paths differ; set remotes to ssh URLs, e.g.
-    git -C ~/Work/cabinet-gen remote set-url origin ssh://abdrumm@100.66.33.81/home/abdrumm/Work/git/cabinet-gen.git
-    git -C ~/Work/omacad remote add imac ssh://abdrumm@100.66.33.81/home/abdrumm/Work/git/omacad.git
-Needs key-based SSH (BatchMode) to the iMac. Log: ~/.local/state/cabcad-sync.log
+Repos checked: ~/Work/cabcad (origin = GitHub) and ~/Work/omacad (remote imac =
+the iMac bare repo ~/Work/git/omacad.git, or SSH to that path from the laptop).
+Needs key-based SSH (BatchMode) to the iMac for omacad. Log: ~/.local/state/cabcad-sync.log
+Alerts fire once per new problem, then stay quiet until the problem changes; a
+successful check clears the last-alert file so the next new problem can notify.

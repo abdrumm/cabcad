@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# cabcad-sync-check — keep CabCad repos in sync with the iMac master copy.
-# Works on the iMac (remotes = local bare repos) and the laptop (remotes = ssh URLs).
+# cabcad-sync-check — keep CabCad repos in sync.
+# cabcad: origin is GitHub (abdrumm/cabcad).
+# omacad: remote "imac" is the iMac bare repo (~/Work/git/omacad.git locally,
+#         or SSH to the iMac from the laptop).
 # Usage: cabcad-sync-check            run one check
 #        cabcad-sync-check --quiet    no notification when in sync (used by the timer)
 #        cabcad-sync-check --watch-resume   block, run a check after each resume from sleep
@@ -8,14 +10,12 @@
 
 # ---------------- CONFIG ----------------
 # One entry per repo: "<working tree>|<remote name>|<branch>"
-# iMac:   cabinet-gen -> origin = ~/Work/git/cabinet-gen.git ; omacad -> imac = ~/Work/git/omacad.git
-# Laptop: same remote names, but URLs like ssh://abdrumm@100.66.33.81/home/abdrumm/Work/git/cabinet-gen.git
 REPOS=(
-  "$HOME/Work/cabinet-gen|origin|main"
+  "$HOME/Work/cabcad|origin|main"
   "$HOME/Work/omacad|imac|main"
 )
 LOG="$HOME/.local/state/cabcad-sync.log"
-FETCH_TIMEOUT=30          # seconds before a fetch counts as "can't reach iMac"
+FETCH_TIMEOUT=30          # seconds before a fetch counts as unreachable
 RESUME_DELAY=20           # seconds to wait after resume for network
 # ----------------------------------------
 
@@ -56,7 +56,7 @@ for entry in "${REPOS[@]}"; do
     dirty=1; problems+=("$name: uncommitted changes (commit them yourself)")
   fi
   if ! timeout "$FETCH_TIMEOUT" git -C "$dir" fetch -q "$remote" 2>/dev/null; then
-    problems+=("$name: can't reach iMac ($remote)")
+    problems+=("$name: can't reach remote ($remote)")
     heads+=("$name=$(g rev-parse --short HEAD 2>/dev/null)"); continue
   fi
   if ! g rev-parse -q --verify "refs/remotes/$remote/$branch" >/dev/null; then
@@ -94,13 +94,19 @@ ts="$(date '+%Y-%m-%d %H:%M:%S %Z')"
 host="$(hostname 2>/dev/null || cat /etc/hostname)"
 if [[ ${#problems[@]} -eq 0 ]]; then
   status=OK
-  body="All repos match the iMac.${actions:+ $(IFS='; '; echo "${actions[*]}")}"
+  rm -f "$(dirname "$LOG")/cabcad-sync.last-alert"
+  body="All repos in sync.${actions:+ $(IFS='; '; echo "${actions[*]}")}"
   [[ $QUIET -eq 0 || ${#actions[@]} -gt 0 ]] && notify-send -u normal -a CabCad "CabCad in sync" "$body" 2>/dev/null
   rc=0
 else
   status=OUT_OF_SYNC
   body="$(printf '%s\n' "${problems[@]}")"
-  notify-send -u critical -a CabCad "CabCad OUT OF SYNC" "$body" 2>/dev/null
+  # Notify once per distinct problem, not every run.
+  STATEF="$(dirname "$LOG")/cabcad-sync.last-alert"
+  if [[ "$(cat "$STATEF" 2>/dev/null)" != "$body" ]]; then
+    notify-send -u normal -t 15000 -a CabCad "CabCad OUT OF SYNC" "$body" 2>/dev/null
+    printf '%s' "$body" >"$STATEF"
+  fi
   rc=1
 fi
 line="$ts host=$host status=$status ${heads[*]}"
