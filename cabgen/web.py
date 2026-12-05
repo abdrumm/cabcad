@@ -12,6 +12,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from . import jobstore as js
 from .cli import generate
 from .kitchen import (
     BASE_CHOICES, HANDLE_STYLES, KitchenError, STYLES, UPPER_CHOICES, posted_indexes, WALL_CHOICES,
@@ -122,7 +123,7 @@ PAGE = """<!doctype html>
 </style>
 </head>
 <body>
-{body}
+{menu}{body}
 <footer class="version"><p class="sub">CabCad v{version}</p></footer>
 <script>
 const PRESETS = {presets};
@@ -298,6 +299,20 @@ def _row_state(form, width_name, style_name, default_style, default_width, start
     return {"count": count, "widths": widths, "styles": styles, "drawers": drawers}
 
 
+def _own(view: dict) -> str:
+    """Identity fields are read-only while a job is open: the job owns them (t836u)."""
+    return ' readonly class="owned" title="Set by the open job. Change it on the job page."' if view.get("_owned") else ""
+
+
+def _open_view(view: dict, cur: dict | None, item: dict | None = None) -> dict:
+    """Put the open job's identity (and the item being edited) onto a freshly built view."""
+    if cur:
+        view.update(job=cur["project"], client=cur["client"], job_no=cur["job_no"], rev=cur["rev"], _owned="1")
+    if item:
+        view.update(item_id=item["id"], item_name=item["name"])
+    return view
+
+
 def group_view(form: dict | None) -> dict:
     """What the run form should show. A fresh page is one base and one upper."""
     view = {
@@ -334,7 +349,8 @@ def group_view(form: dict | None) -> dict:
             view["filler_side"] = str(form.get("filler_side")).strip()
         if form.get("filler") is not None and str(form.get("filler")).strip() != "":
             view["filler"] = str(form.get("filler")).strip()
-        for key in ("job", "client", "job_no", "rev", "finish_fronts", "finish_box", "finish_counter"):
+        for key in ("job", "client", "job_no", "rev", "finish_fronts", "finish_box", "finish_counter",
+                    "item_id", "item_name", "_owned"):
             if form.get(key) is not None:
                 view[key] = str(form.get(key)).strip()
         for key in ("counter", "splash_left", "splash_right"):
@@ -1300,14 +1316,14 @@ def _run_fields(view: dict) -> str:
     else:
         door_rule = '<p class="warn" id="door-rule" hidden></p>'
     return f"""{RUN_CSS}
-<form method="post" action="/run" class="cc" id="runform">
+<form method="post" action="/run" class="cc" id="runform" data-tool="run" data-path="/run">
+<input type="hidden" name="item_id" value="{html.escape(view.get("item_id", ""))}"><input type="hidden" name="_owned" value="{html.escape(view.get("_owned", ""))}">
 <header class="bar">
 <div class="brand">CabCad<span class="muted">cabinet group</span></div>
 <div class="actions">
 <button type="submit">Omacad</button>
 <button type="submit" class="ghost" formaction="/carpenter-2d" formtarget="_blank" title="11x17 drawing set: elevations, the countertop page, and one page per style">Carpenter 2D</button>
 <button type="submit" class="ghost" formaction="/counter-2d" formtarget="_blank" title="One 11x17 page of the countertop only, laminate or solid surface">Countertop 2D</button>
-<a class="btn ghost" href="/shelf" title="A stand-alone shelf on Rakks brackets: one-page 2D drawing and parts list">Shelf</a>
 <button type="submit" class="ghost" formaction="/front-view" formtarget="_blank" title="Front elevation of the whole run, as its own page for the CE pipeline, with links to the render and the AR files">Front view</button>
 <button type="submit" class="ghost" formaction="/ar" title="Build the job for AR on a phone (iPhone and Android)">AR view</button>
 <button type="submit" class="ghost" formaction="/email-ar" title="Write a draft email to Brook with the AR files (USDZ and GLB) and open the folder. Nothing is sent.">Email AR to me</button>
@@ -1315,10 +1331,11 @@ def _run_fields(view: dict) -> str:
 </div>
 </header>
 <section class="jobline" aria-label="Job">
-<label>Job<input type="text" name="job" id="job" value="{html.escape(view.get("job", ""))}" placeholder="Smith kitchen"></label>
-<label>Client<input type="text" name="client" id="client" value="{html.escape(view.get("client", ""))}" placeholder="Client name"></label>
-<label class="sm">Job no.<input type="text" name="job_no" id="job_no" value="{html.escape(view.get("job_no", ""))}"></label>
-<label class="sm">Rev<input type="text" name="rev" id="rev" value="{html.escape(view.get("rev", "A"))}"></label>
+<label>Project<input type="text" name="job" id="job" value="{html.escape(view.get("job", ""))}" placeholder="Smith kitchen"{_own(view)}></label>
+<label>Client<input type="text" name="client" id="client" value="{html.escape(view.get("client", ""))}" placeholder="Client name"{_own(view)}></label>
+<label class="sm">Job no.<input type="text" name="job_no" id="job_no" value="{html.escape(view.get("job_no", ""))}"{_own(view)}></label>
+<label class="sm">Rev<input type="text" name="rev" id="rev" value="{html.escape(view.get("rev", "A"))}"{_own(view)}></label>
+<label>Item<input type="text" name="item_name" id="item_name" value="{html.escape(view.get("item_name", ""))}" placeholder="Kitchen run"></label>
 </section>
 <p class="lead">Each row builds left to right. The + adds a cabinet on the right end of that row.
 Drag a cabinet by its label (U1, B1 ...) to move it along its row. Width, height and depth stay with the style.
@@ -1591,6 +1608,7 @@ def shelf_view(form: dict | None) -> dict:
     g = lambda k, d="": str(form.get(k, d) or d)
     return dict(
         job=g("job"), client=g("client"), job_no=g("job_no"), rev=g("rev", "A"), location=g("location"),
+        item_id=g("item_id"), item_name=g("item_name"), _owned=g("_owned"),
         length=g("length"), depth=g("depth"), thick=g("thick", "0.75"), core=g("core", "Birch plywood"),
         lam_top=bool(form.get("lam_top")), lam_bottom=bool(form.get("lam_bottom")),
         lam_color=g("lam_color"), lam_grade=g("lam_grade", "Post Form Grade"), edges={e for e in "FBLR" if form.get(f"eb_{e}")},
@@ -1635,21 +1653,22 @@ def _shelf_form(view: dict, error: str = "") -> str:
     num = lambda name, label, unit, hint="": _num_opt(name, label, view[name], unit, 0, 300, hint)
     err = f'<p class="warn">{h(error)}</p>' if error else ""
     return f"""{RUN_CSS}
-<form method="post" action="/shelf-2d" class="cc shelfform" id="shelfform">
+<form method="post" action="/shelf-2d" class="cc shelfform" id="shelfform" data-tool="shelf" data-path="/shelf">
+<input type="hidden" name="item_id" value="{h(view['item_id'])}"><input type="hidden" name="_owned" value="{h(view['_owned'])}">
 <header class="bar">
 <div class="brand">CabCad<span class="muted">shelf</span></div>
 <div class="actions">
 <button type="submit" formaction="/shelf-2d" formtarget="_blank" title="One 11x17 page for the shop and the installers: top, front and side views, edge detail, bracket spots, notes">Shelf 2D</button>
 <button type="submit" class="ghost" formaction="/shelf-parts" formtarget="_blank" title="Parts and materials: shelf, laminate area, edge band, brackets, special-order flags, QuickBase-style text">Parts list</button>
-<a class="btn ghost" href="/run">Kitchen run</a>
 </div>
 </header>
 <section class="jobline" aria-label="Job">
-<label>Job<input type="text" name="job" value="{h(view['job'])}" placeholder="Major Tool Plant P20 Remodel"></label>
-<label>Client<input type="text" name="client" value="{h(view['client'])}" placeholder="Client name"></label>
-<label class="sm">Job no.<input type="text" name="job_no" value="{h(view['job_no'])}"></label>
-<label class="sm">Rev<input type="text" name="rev" value="{h(view['rev'])}"></label>
+<label>Project<input type="text" name="job" value="{h(view['job'])}" placeholder="Major Tool Plant P20 Remodel"{_own(view)}></label>
+<label>Client<input type="text" name="client" value="{h(view['client'])}" placeholder="Client name"{_own(view)}></label>
+<label class="sm">Job no.<input type="text" name="job_no" value="{h(view['job_no'])}"{_own(view)}></label>
+<label class="sm">Rev<input type="text" name="rev" value="{h(view['rev'])}"{_own(view)}></label>
 <label>Location<input type="text" name="location" value="{h(view['location'])}" placeholder="Area A, break area"></label>
+<label>Item<input type="text" name="item_name" value="{h(view['item_name'])}" placeholder="Shelf"></label>
 </section>
 {err}
 <section class="opts" aria-label="Size">
@@ -1685,7 +1704,9 @@ def _handle_shelf(form: dict, out_dir: Path, what: str) -> tuple[bytes | None, s
     view = shelf_view(form)
     try:
         sh = Shelf.from_dict(form_dict(form))
-        files = write_shelf(sh, out_dir / "shelf")
+        from .shelf_sheet import _slug
+        stem = f"{_slug(sh.job_no or sh.job or 'shelf')}-{_slug(form.get('item_name') or 'shelf').lower()}"
+        files = write_shelf(sh, out_dir / "shelf", stem=stem)
     except (ShelfError, RuntimeError, OSError) as exc:
         return None, "", _shelf_form(view, error=str(exc))
     if what == "2d":
@@ -1895,8 +1916,16 @@ def _make_handler(out_dir: Path, host: str = "127.0.0.1", port: int = 8777):
         def _html(self, body: str, status: int = 200) -> None:
             self._send(body.encode("utf-8"), "text/html; charset=utf-8", status)
 
+        def _redirect(self, where: str) -> None:
+            self.send_response(303)
+            self.send_header("Location", where)
+            self.send_header("Content-Length", "0")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+
         def _page(self, body: str) -> None:
             from . import __version__
+            from .web_jobs import menu_html
             presets = {
                 k: {
                     "has_counter": v["has_counter"],
@@ -1905,7 +1934,8 @@ def _make_handler(out_dir: Path, host: str = "127.0.0.1", port: int = 8777):
                 }
                 for k, v in STYLE_PRESETS.items()
             }
-            self._html(PAGE.format(body=body, presets=json.dumps(presets),
+            menu = menu_html(js.current(), urlparse(self.path).path, getattr(self, "_item", ""))
+            self._html(PAGE.format(menu=menu, body=body, presets=json.dumps(presets),
                                    style_keys=json.dumps(list(STYLE_PRESETS)),
                                    version=__version__))
 
@@ -1965,14 +1995,50 @@ def _make_handler(out_dir: Path, host: str = "127.0.0.1", port: int = 8777):
                 fp = (qs.get("fp") or [""])[0]
                 self._html(status_page(out_dir, fp))
                 return
-            if path in ("/", "/index.html", "/run"):
-                self._page(_run_page(group_view(None)))
+            qs = parse_qs(urlparse(self.path).query)
+            arg = lambda k: (qs.get(k) or [""])[0]
+            if path in ("/", "/index.html"):
+                self._redirect("/jobs")
+                return
+            if path == "/jobs":
+                from .web_jobs import jobs_page
+                self._page(jobs_page(js.summaries(q=arg("q")), js.current(), arg("q"), bool(arg("new"))))
+                return
+            if path == "/job":
+                from .web_jobs import job_page
+                cur = js.current()
+                if cur is None:
+                    self._redirect("/jobs")
+                else:
+                    self._page(job_page(cur, js.revisions(cur["job_no"]), arg("msg")))
+                return
+            if path == "/job/open":
+                try:
+                    js.set_current(arg("no"), arg("rev") or None)
+                except js.JobError as exc:
+                    from .web_jobs import jobs_page
+                    self._page(jobs_page(js.summaries(), js.current(), error=str(exc)))
+                    return
+                self._redirect("/job")
+                return
+            if path == "/job/close":
+                js.set_current(None)
+                self._redirect("/jobs")
+                return
+            if path in ("/run", "/shelf"):
+                cur = js.current()
+                item = next((i for i in (cur or {}).get("items", []) if i["id"] == arg("item")), None)
+                data = (item or {}).get("data")
+                if path == "/run":
+                    view = group_view(data if data else None)
+                else:
+                    view = shelf_view(data if data else None)
+                _open_view(view, cur, item)
+                self._item = item["id"] if item else ""
+                self._page(_run_page(view) if path == "/run" else _shelf_form(view))
                 return
             if path == "/single":
                 self._page(_form_html(defaults()))
-                return
-            if path == "/shelf":
-                self._page(_shelf_form(shelf_view(None)))
                 return
             if path.startswith("/files/"):
                 name = Path(path[len("/files/"):]).name
@@ -1996,6 +2062,46 @@ def _make_handler(out_dir: Path, host: str = "127.0.0.1", port: int = 8777):
                 return
             self._html("<h1>Not found</h1>", 404)
 
+        def _job_post(self, path: str, form: dict) -> None:
+            from .web_jobs import jobs_page
+            cur = js.current()
+            try:
+                if path == "/job/save":
+                    if cur is None:
+                        raise js.JobError("Open or create a job first (Jobs menu).")
+                    item = js.save_item(cur["job_no"], form.get("tool", ""), form, form.get("item_id") or None, cur["rev"])
+                    body = {"item_id": item["id"], "name": item["name"], "rev": cur["rev"], "job_no": cur["job_no"]}
+                    self._send(json.dumps(body).encode("utf-8"), "application/json")
+                    return
+                if path == "/job/new":
+                    try:
+                        js.create(form.get("job_no", ""), form.get("client", ""), form.get("project", ""))
+                    except js.JobError as exc:
+                        self._page(jobs_page(js.summaries(), cur, new=True, error=str(exc), values=form))
+                        return
+                    js.set_current(form.get("job_no", ""))
+                    self._redirect("/job?msg=Job+created.+Add+a+Kitchen+run+or+Shelf+from+the+menu.")
+                    return
+                if cur is None:
+                    self._redirect("/jobs")
+                    return
+                if path == "/job/update":
+                    js.update_identity(cur["job_no"], form.get("client", ""), form.get("project", ""))
+                    self._redirect("/job?msg=Job+updated.+Re-save+items+and+re-generate+drawings+to+carry+it+onto+them.")
+                    return
+                if path == "/job/revision":
+                    rev = js.new_revision(cur["job_no"])
+                    js.set_current(cur["job_no"], rev)
+                    self._redirect(f"/job?msg=Revision+{rev}+created.+Rev+{cur['rev']}+is+kept+as+it+was.")
+                    return
+            except js.JobError as exc:
+                if path == "/job/save":
+                    self._send(json.dumps({"error": str(exc)}).encode("utf-8"), "application/json")
+                else:
+                    self._page(jobs_page(js.summaries(), cur, error=str(exc)))
+                return
+            self._html("<h1>Not found</h1>", 404)
+
         def do_POST(self) -> None:
             path = urlparse(self.path).path
             if not self._local():
@@ -2004,6 +2110,11 @@ def _make_handler(out_dir: Path, host: str = "127.0.0.1", port: int = 8777):
             length = int(self.headers.get("Content-Length", 0))
             raw = self.rfile.read(length).decode("utf-8")
             form = {k: v[0] for k, v in parse_qs(raw).items()}
+            if path.startswith("/job"):
+                self._job_post(path, form)
+                return
+            js.stamp(form, js.current())          # the open job owns Job No., Client, Project, Rev
+            self._item = form.get("item_id", "")
             if path == "/run":
                 self._page(_handle_run(form, out_dir))
                 return

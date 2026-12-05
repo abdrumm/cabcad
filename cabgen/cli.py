@@ -242,6 +242,25 @@ def cmd_counter(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_jobs(args: argparse.Namespace) -> int:
+    """List saved jobs, or import an old job CSV as a saved job."""
+    from . import jobstore as js
+    try:
+        if args.action == "import-csv":
+            job = js.import_csv(Path(args.file), args.job_no, args.client or "", args.project or "")
+            print(f"Imported {args.file} as job {job['job_no']} | {job['client'] or '(client blank)'} | "
+                  f"{job['project'] or '(project blank)'}")
+            for note in job["notes"]:
+                print(f"  note: {note}")
+            return 0
+        for r in js.summaries(q=args.q or ""):
+            print(f"{r['job_no']:<8} rev {r['rev']:<3} {r['items']} item(s)  {r['client']} | {r['project']}")
+    except js.JobError as exc:
+        print(f"error: {exc}")
+        return 1
+    return 0
+
+
 def cmd_shelf(args: argparse.Namespace) -> int:
     """One-page Shelf 2D (PDF) plus the parts list, for a stand-alone shelf."""
     import json
@@ -412,6 +431,15 @@ def build_parser() -> argparse.ArgumentParser:
     ct.add_argument("--name", default=None, help="job name on the page (default: file name)")
     ct.add_argument("--stem", default=None, help="output file name stem")
     ct.set_defaults(func=cmd_counter)
+
+    jb = sub.add_parser("jobs", help="list saved jobs, or import an old job CSV (jobs/saved, not on GitHub)")
+    jb.add_argument("action", nargs="?", choices=("list", "import-csv"), default="list")
+    jb.add_argument("file", nargs="?", help="CSV to import")
+    jb.add_argument("--job-no", dest="job_no", help="job number for the import")
+    jb.add_argument("--client", default="")
+    jb.add_argument("--project", default="", help="blank = the job= line in the CSV")
+    jb.add_argument("-q", default="", help="filter the list")
+    jb.set_defaults(func=cmd_jobs)
 
     sf = sub.add_parser("shelf", help="one-page Shelf 2D drawing and parts list for a stand-alone shelf")
     sf.add_argument("--length", type=float, default=None, help="inches (required unless --spec has it)")

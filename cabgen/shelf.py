@@ -405,3 +405,19 @@ def form_dict(form: dict) -> dict:
         job=str(form.get("job") or ""), job_no=str(form.get("job_no") or ""),
         client=str(form.get("client") or ""), rev=str(form.get("rev") or "A"),
         location=str(form.get("location") or ""))
+
+
+def shelf_to_form(sh: Shelf) -> dict:
+    """A Shelf as the form the shelf page posts (what a saved job item stores)."""
+    f = {"length": f"{sh.length:g}", "depth": f"{sh.depth:g}", "thick": f"{sh.thick:g}", "core": sh.core,
+         "lam_color": sh.lam_color, "lam_grade": sh.lam_grade, "bracket": sh.bracket,
+         "bracket_color": sh.bracket_color, "inset": f"{sh.inset:g}", "location": sh.location}
+    if sh.bracket_count is not None:
+        f["bracket_count"] = str(sh.bracket_count)
+    if sh.lam_top:
+        f["lam_top"] = "1"
+    if sh.lam_bottom:
+        f["lam_bottom"] = "1"
+    for e in sh.edges:
+        f[f"eb_{e}"] = "1"
+    return f

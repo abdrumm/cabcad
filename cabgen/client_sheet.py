@@ -731,7 +731,6 @@ def _identity_block(svg: Svg, job: Job, date: str, drawing: str, page: str,
     if job.counter:
         kind = "laminate" if job.counter.kind == "laminate" else "solid surface"
     facts = [
-        ("CLIENT", st.get("client") or "\u2014"),
         ("DATE", date),
         ("REV", st.get("rev") or "\u2014"),
         ("SHEET", sheet),
@@ -739,11 +738,15 @@ def _identity_block(svg: Svg, job: Job, date: str, drawing: str, page: str,
         ("QTY", cabinets or f"{nb + nu} ({nb} base, {nu} upper)"),
         st.get("block_last") or ("COUNTER", kind),   # a shelf sheet swaps this one
     ]
+    # The client gets the full width so it reads as it is in QuickBase (t836u).
+    client, csize = _fit_line(str(st.get("client") or "\u2014"), w - 2 * pad - 0.36, max_size=0.072, min_size=0.055)
+    svg.text(x + pad, y + 0.52, "CLIENT", size=0.048, fill=br.SOFT)
+    svg.text(x + pad + 0.34, y + 0.52, client, size=csize, weight="bold", fill=br.INK)
     col_w = (w - 2 * pad) / 2
     for i, (label, value) in enumerate(facts):
         col, row = i % 2, i // 2
         xx = x + pad + col * col_w
-        yy = y + 0.52 + row * 0.18
+        yy = y + 0.70 + row * 0.18
         svg.text(xx, yy, label, size=0.048, fill=br.SOFT)
         svg.text(xx + 0.34, yy, _fit(str(value), 0.072, col_w - 0.36), size=0.072,
                  weight="bold", fill=br.INK)

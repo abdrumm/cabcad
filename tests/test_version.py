@@ -8,6 +8,6 @@ def test_version_lives_in_cabgen_init():
 
 
 def test_version_shows_in_the_page_title_and_footer():
-    page = PAGE.format(body="<p>home</p>", presets="{}", style_keys="[]", version=__version__)
+    page = PAGE.format(menu="", body="<p>home</p>", presets="{}", style_keys="[]", version=__version__)
     assert "<title>CabCad v0.15 - cabinet shop drawings</title>" in page
     assert '<footer class="version"><p class="sub">CabCad v0.15</p></footer>' in page
