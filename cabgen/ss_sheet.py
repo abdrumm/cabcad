@@ -1,7 +1,7 @@
 """Solid Surface quote 2D: one 11x17 page of the tops, for Solid Surface Inc.
 
 Same sheet, border and title block as Shelf 2D. Plan view of each top (overall
-dims, finished ends, backsplash, a dashed sink cutout when there is one) plus a
+dims, finished ends, backsplash, a sink centerline mark, no cutout drawn, when there is one) plus a
 section that shows the 1-1/2" thickness and the 4" splash, and the quote list
 SSI needs. Brook's rule: sizes and finished ends only — no cabinet references,
 no flush or overhang notes.
@@ -100,33 +100,39 @@ def _plan(svg: Svg, top: Top, x0: float, y0: float, s: float) -> float:
                  fill=br.NAVY, rotate=-90)
 
     call_h = 0.0
+    dim_rows = 0
     if top.has_sink():
-        # Modest schematic box (inferred); the real cutout follows the sink template.
-        cl = min(16.0, L * 0.35)
-        cd = min(12.0, max(6.0, D - SINK_FRONT_SETBACK - 4.0))
-        cx = (L - cl) / 2
-        cy = D - SINK_FRONT_SETBACK - cd
-        svg.rect(X(cx), Y(cy), cl * s, cd * s, fill="none", stroke=INK, sw=0.012, dash="0.08,0.06")
-        pad = 0.15 * s
-        if cl * s > 4 * pad and cd * s > 4 * pad:
-            svg.rect(X(cx) + pad, Y(cy) + pad, cl * s - 2 * pad, cd * s - 2 * pad,
-                     fill="none", stroke=DIM, sw=0.007, dash="0.08,0.06")
-        # Label sits beside the cutout; the callout sits under the front edge, where it can be read.
-        svg.text(X(cx + cl) + 0.15, Y(cy + cd / 2) + 0.04, top.label,
-                 size=0.13, weight="bold", fill=INK)
+        # No cutout is drawn: the sink size is TBA, so only the centerline is marked.
+        sx = top.sink_x
+        if sx > 0:
+            svg.line(X(sx), Y(0) - 0.10, X(sx), Y(D) + 0.10, stroke=INK, sw=0.008, dash="0.14,0.04,0.02,0.04")
+            svg.text(X(sx) + 0.06, Y(0) + 0.20, "CL SINK", size=0.09, weight="bold", fill=INK)
+        lx = X(L * 0.62) if sx > 0 and sx < L * 0.45 else X(L / 2)
+        svg.text(lx, Y(D / 2) + 0.05, top.label, size=0.13, anchor="middle", weight="bold", fill=INK)
         if top.qty != 1:
-            svg.text(X(cx + cl) + 0.15, Y(cy + cd / 2) + 0.20, f"QTY {top.qty}", size=0.1, fill=DIM)
-        svg.text(X(L / 2), Y(D) + 0.16, top.sink_callout(), size=0.10, anchor="middle", fill=INK)
-        call_h = 0.20
+            svg.text(lx, Y(D / 2) + 0.21, f"QTY {top.qty}", size=0.1, anchor="middle", fill=DIM)
+        for i, ln in enumerate(top.sink_callout_lines()):
+            need = 0.044 * max(len(x) for x in top.sink_callout_lines())
+            if sx > 0 and X(sx) + 0.2 + need <= X(L):      # keep the text clear of the centerline's extension line
+                svg.text(X(sx) + 0.2, Y(D) + 0.16 + i * 0.15, ln, size=0.10, anchor="start", fill=INK,
+                         weight="bold" if i == 0 else "normal")
+            else:
+                svg.text(X(L / 2), Y(D) + 0.16 + i * 0.15, ln, size=0.10, anchor="middle", fill=INK,
+                         weight="bold" if i == 0 else "normal")
+        call_h = 0.15 * len(top.sink_callout_lines())
+        if top.sink_x > 0:                      # the centreline dimension from the left end
+            _hdim(svg, X(0), X(sx), Y(D) + 0.34 + call_h, f"{fmt_in(sx)} to sink centerline", size=0.11,
+                  ext_to=Y(D) + 0.02)
+            dim_rows = 1
     else:
         svg.text(X(L / 2), Y(D * 0.5), top.label, size=0.13, anchor="middle", weight="bold", fill=INK)
         if top.qty != 1:
             svg.text(X(L / 2), Y(D * 0.5) + 0.16, f"QTY {top.qty}", size=0.1, anchor="middle", fill=DIM)
 
-    _hdim(svg, X(0), X(L), Y(D) + 0.32 + call_h, f"{fmt_in(L)} overall", size=0.11,
+    _hdim(svg, X(0), X(L), Y(D) + 0.32 + call_h + 0.30 * dim_rows, f"{fmt_in(L)} overall", size=0.11,
           ext_to=Y(D) + 0.02)
     _vdim(svg, X(0) - 0.32, Y(0), Y(D), fmt_in(D), size=0.11, ext_to=X(0) - 0.02)
-    return Y(D) + 0.50 + call_h
+    return Y(D) + 0.50 + call_h + 0.30 * dim_rows
 
 
 def _section(svg: Svg, box, thick: float = 1.5, splash_h: float = 4.0) -> None:

@@ -99,8 +99,11 @@ def _top_card(t: dict, pills) -> str:
 <label>Sink cutout<select name="{p}sink" aria-label="Sink cutout">{sink_opts}</select></label>
 </div>
 <div class="sink-extra">
-<label>Sink by<input type="text" name="{p}sink_by" value="{h(t['sink_by'])}" placeholder="{h(DEFAULT_SINK_BY)}"></label>
-<label>Cutout location<input type="text" class="wide" name="{p}sink_pos" value="{h(t['sink_pos'])}" placeholder="{h(DEFAULT_SINK_POS)}"></label>
+<label>Sink centerline from left end<input type="text" name="{p}sink_x" value="{h(t['sink_x'])}" placeholder="e.g. 19" title="Distance from the left end of the top to the sink centerline, overhang included"></label>
+<label>or centered over a cabinet: starts at<input type="text" name="{p}cab_off" value="{h(t['cab_off'])}" placeholder="1" title="Left edge of the cabinet, from the left end of the top (the overhang)"></label>
+<label>cabinet width<input type="text" name="{p}cab_w" value="{h(t['cab_w'])}" placeholder="36" title="Used only when the centerline box is blank: sink centred over this cabinet"></label>
+<label>Sink note (the centerline text is added)<input type="text" class="wide" name="{p}sink_pos" value="{h(t['sink_pos'])}" placeholder="{h(DEFAULT_SINK_POS)}"></label>
+<label style="display:none">Sink by<input type="hidden" name="{p}sink_by" value="{h(t['sink_by'])}"></label>
 </div>
 <div class="topline">
 <label>Finish / material<input type="text" class="wide" name="{p}finish" value="{h(t['finish'])}" placeholder="blank = unchosen, quote midgrade"></label>

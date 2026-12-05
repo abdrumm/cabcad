@@ -273,7 +273,7 @@ def cmd_shelf(args: argparse.Namespace) -> int:
         given = dict(
             length=args.length, depth=args.depth, thick=args.thick, core=args.core,
             lam_color=args.lam_color, lam_grade=args.lam_grade, bracket=args.bracket, bracket_color=args.bracket_color,
-            bracket_count=args.brackets, inset=args.inset, job=args.job, job_no=args.job_no,
+            bracket_count=args.brackets, inset=args.inset, spacing=args.spacing, job=args.job, job_no=args.job_no,
             client=args.client, rev=args.rev, location=args.location)
         base.update({k: v for k, v in given.items() if v is not None})
         if args.lam_color and args.lam_color.lower() == "unchosen":
@@ -296,6 +296,8 @@ def cmd_shelf(args: argparse.Namespace) -> int:
     print(f"  {files['png']}")
     print(f"  {files['parts_md']}")
     print(f"  {files['parts_csv']}")
+    print(f"  {files['step']}")
+    print(f"  {files['render']}")
     print(f"  {pl.count} brackets at " + ", ".join(f'{x:g}"' for x in pl.positions) + " from the left end (rough)")
     from .shelf import sheet_requirements
     for line in sheet_requirements(sh, pl) + pl.warnings:
@@ -523,8 +525,10 @@ def build_parser() -> argparse.ArgumentParser:
     sf.add_argument("--no-lam-bottom", action="store_true", help="no laminate on the bottom")
     sf.add_argument("--edges", default=None, help="edge band sides from F B L R (default FLR)")
     sf.add_argument("--bracket", default=None, help="Rakks model (default EH-1212)")
-    sf.add_argument("--bracket-color", default=None, help="default White")
+    sf.add_argument("--bracket-color", default=None, help="finish: White, Black, Clear anodized, Silver (matte), Mill (unfinished), Red, Yellow (default White)")
     sf.add_argument("--brackets", type=int, default=None, help="bracket count (default: suggested)")
+    sf.add_argument("--spacing", type=float, default=None,
+                    help="bracket spacing on centre, brackets centred on the shelf (default 32: every other 16 in stud; 0 = use --inset)")
     sf.add_argument("--inset", type=float, default=None, help="end of shelf to the end bracket centre (default 6)")
     sf.add_argument("--job", default=None, help="job name on the sheet")
     sf.add_argument("--job-no", default=None)

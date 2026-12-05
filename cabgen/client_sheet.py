@@ -24,6 +24,8 @@ from .kitchen import (
 )
 from .nest_project import cabinet_codes
 from .params import STYLE_PRESETS, door_rule_warnings, enforce_upper_door_limit
+from .hardware import kitchen_hardware
+from .hardware_sheet import hardware_table, note_block
 from .svg import Svg, hatch
 from .units import fmt_in
 
@@ -940,6 +942,16 @@ def detail_page(job: Job, style: str, cabs: list, date: str, page: str) -> Svg:
     _ortho(svg, boxes, "top", XT, TY)
     _hdim(svg, XT(0), XT(W), TY(-0.75) + 0.32, f"W = {fmt_in(W)}", size=0.12, ext_to=TY(-0.75) + 0.03)
     _vdim(svg, XT(W) + 0.32, TY(-0.75), TY(p.depth), fmt_in(D), size=0.11, ext_to=XT(W) + 0.03)
+    hl = kitchen_hardware(cabs)
+    if hl:
+        block_x = PAGE_W - M - BLOCK_W
+        hx = XT(W) + 1.0
+        if block_x - 0.15 - hx >= 4.4:
+            _hardware_block(svg, hl, hx, top_y + 0.02, min(6.8, block_x - 0.15 - hx),
+                            (ly + lh) - top_y - 0.1, f"HARDWARE ({len(cabs)} of this style)")
+        else:
+            _hardware_block(svg, hl, ux + uw - iso_w, uy + ortho_h + 0.1, iso_w, 2.2,
+                            f"HARDWARE ({len(cabs)} of this style)")
     return svg
 
 
@@ -1177,10 +1189,25 @@ def _render(job: Job, date: str | None = None, page: str = "") -> Svg:
     rx = sched_x
     rw = PAGE_W - M - 0.06 - rx
     rh = block_y - 0.08 - cy
-    iso_view(svg, job, (rx, cy, rw, rh * 0.55))
-    end_view(svg, job, (rx, cy + rh * 0.58, rw, rh * 0.40))
+    hl = kitchen_hardware(job.cabs)
+    if hl:
+        iso_view(svg, job, (rx, cy, rw, rh * 0.42))
+        end_view(svg, job, (rx, cy + rh * 0.44, rw, rh * 0.30))
+        _hardware_block(svg, hl, rx, cy + rh * 0.76, min(rw, 7.0), rh * 0.24, "HARDWARE (whole job)")
+    else:
+        iso_view(svg, job, (rx, cy, rw, rh * 0.55))
+        end_view(svg, job, (rx, cy + rh * 0.58, rw, rh * 0.40))
     schedule(svg, job, (sched_x, block_y, SCHED_W, BLOCK_H))
     return svg
+
+
+def _hardware_block(svg: Svg, lines: list, x: float, y: float, w: float, h: float, title: str) -> None:
+    """HARDWARE table plus its caveat: qty, maker, exact model, finish. Unknown models say TBD."""
+    yb = hardware_table(svg, lines, x, y, w, max_h=max(0.8, h - 0.42), title=title)
+    if any(ln.get("status") for ln in lines):
+        note_block(svg, "NOTE:", "red = model not on file (TBD) or the shop's usual pick from the "
+                   "estimate library: confirm the part number before ordering or pulling hardware.",
+                   x, yb + 0.06, w, size=0.08)
 
 
 def write_client_sheet(job: Job, out_dir: Path, stem: str = "client-sheet",

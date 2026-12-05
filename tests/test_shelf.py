@@ -46,11 +46,11 @@ def test_short_shelf_pulls_the_inset_in_and_keeps_two_brackets_apart():
 
 
 def test_manual_count_is_honoured_and_over_spacing_is_flagged():
-    sh = Shelf(length=102, depth=18, bracket_count=3).checked()
+    sh = Shelf(length=102, depth=18, bracket_count=3, spacing=0).checked()
     pl = plan(sh)
     assert pl.count == 3 and not pl.count_auto and pl.positions == [6.0, 51.0, 96.0]
     assert any("32" in n for n in pl.notes) and not pl.warnings        # 45" is OK into wood studs
-    pl2 = plan(Shelf(length=102, depth=18, bracket_count=2).checked())
+    pl2 = plan(Shelf(length=102, depth=18, bracket_count=2, spacing=0).checked())
     assert any("over the Rakks maximum" in w for w in pl2.warnings)    # 90" is not
 
 
@@ -105,9 +105,12 @@ def test_parts_list_has_shelf_laminate_edgeband_brackets_and_the_flag(tmp_path):
     assert "SPECIAL ORDER" in md and "longer than 8 ft" in md
     assert "Laminate, top" in md and "Laminate, bottom" in md and "25.5" in md
     assert "Edge band total" in md and "buy 13 ft" in md
-    assert "Rakks EH-1212, White" in md and "| 4 |" in md
+    assert "Rakks (Rangine) EH-1212W/P" in md and "White (Rakks Off-White)" in md and "| 4 ea |" in md
+    assert "66625A13" in md and "92470A313" in md and "INSTALLER" not in md.upper().replace("INSTALLER NOTE", "")
     assert "unchosen and quoted as stock white or black" in md
-    assert "(4) Rakks EH-1212 Brackets - Color: White for shelf" in work_order_text(sh, pl)
+    wo = work_order_text(sh, pl)
+    assert "(4) Rakks (Rangine) EH-1212W/P: EH-1212 counter support bracket" in wo and "Color: White" in wo
+    assert "(16) McMaster-Carr 92470A321" in wo and "(8) McMaster-Carr 66625A13: BACKUP ONLY" in wo
     rows = parts_csv(sh, pl).splitlines()
     assert rows[0] == "item,description,qty,unit,size,notes" and any(r.startswith("Bracket,") for r in rows)
 
@@ -141,7 +144,7 @@ def test_form_defaults_and_post_parsing():
 
 def test_shelf_check_endpoint_matches_the_plan():
     r = _shelf_check({"length": "102", "depth": "18", "lam_top": "1", "lam_bottom": "1", "eb_F": "1"})
-    assert r["count"] == 4 and r["suggested"] == 4 and r["positions"] == ["6", "36", "66", "96"]
+    assert r["count"] == 4 and r["suggested"] == 4 and r["positions"] == ["3", "35", "67", "99"]
     assert any("longer than 8 ft" in f for f in r["flags"])
     assert "error" in _shelf_check({"length": "2", "depth": "18"})
 
@@ -150,12 +153,16 @@ def test_shelf_check_endpoint_matches_the_plan():
 def test_shelf_2d_pdf_and_parts_through_the_form_handlers(tmp_path):
     form = {"job": "Major Tool Plant P20 Remodel", "job_no": "260709", "length": "102", "depth": "18",
             "lam_top": "1", "lam_bottom": "1", "eb_F": "1", "eb_L": "1", "eb_R": "1"}
-    pdf, ctype, err = _handle_shelf(form, tmp_path, "2d")
+    pdf, ctype, err, _fn = _handle_shelf(form, tmp_path, "2d")
     assert err == "" and ctype == "application/pdf" and pdf.startswith(b"%PDF")
-    parts, ctype2, _ = _handle_shelf(form, tmp_path, "parts")
+    parts, ctype2, _, _fn = _handle_shelf(form, tmp_path, "parts")
+    step, ctype3, _, fname = _handle_shelf(form, tmp_path, "step")
+    assert ctype3 == "model/step" and fname.endswith(".step") and step.startswith(b"ISO-10303-21")
+    png, ctype4, _, _fn = _handle_shelf(form, tmp_path, "render")
+    assert ctype4 == "image/png" and png.startswith(b"\x89PNG")
     assert b"SPECIAL ORDER" in parts and ctype2.startswith("text/plain")
     assert (tmp_path / "shelf" / "260709-shelf-2d.pdf").is_file()
-    body, _c, page = _handle_shelf({"length": "", "depth": "18"}, tmp_path, "2d")
+    body, _c, page, _fn = _handle_shelf({"length": "", "depth": "18"}, tmp_path, "2d")
     assert body is None and "Shelf length must be" in page
 
 
@@ -164,7 +171,7 @@ def test_cli_shelf_writes_pdf_png_parts_and_inputs(tmp_path, capsys):
     rc = cli.main(["shelf", "--length", "102", "--depth", "18", "--job-no", "260709",
                    "--lam-color", "unchosen", "--out", str(tmp_path)])
     out = capsys.readouterr().out
-    assert rc == 0 and "4 brackets at 6\", 36\", 66\", 96\"" in out and "longer than 8 ft" in out
+    assert rc == 0 and "4 brackets at 3\", 35\", 67\", 99\"" in out and "longer than 8 ft" in out
     for name in ("260709-shelf-2d.pdf", "260709-shelf-2d.png", "260709-shelf-parts.md",
                  "260709-shelf-parts.csv", "260709-shelf.json"):
         assert (tmp_path / name).is_file(), name
@@ -184,7 +191,7 @@ def test_svg_page_has_the_things_the_shop_and_installers_need():
         assert needle in svg, needle
     text = " ".join(t for _s, items in build_notes(sh, plan(sh)) for t, _f in items)
     for needle in ("birch plywood core", "top and bottom", "Front, Left, Right", "longer than 8 ft",
-                   "(4) Rakks EH-1212", "stud or blocking", "ROUGH", "Area A"):
+                   "(4) Rakks EH-1212", "Centre each bracket on a stud", "ROUGH", "Area A"):
         assert needle in text, needle
 
 
@@ -200,3 +207,26 @@ def test_laminate_grade_is_on_every_output():
     assert vert.lam_t < sh.lam_t and "Vertical Grade" in work_order_text(vert, plan(vert))
     with pytest.raises(ShelfError):
         Shelf(length=48, depth=12, lam_grade="Shiny").checked()
+
+
+def test_default_layout_is_32_on_centre_centred_on_the_shelf():
+    from cabgen.shelf import DEFAULT_SPACING
+    assert DEFAULT_SPACING == 32.0
+    pl = plan(Shelf(length=102, depth=18).checked())
+    assert pl.positions == [3.0, 35.0, 67.0, 99.0] and pl.spacings == [32.0, 32.0, 32.0]
+    assert not any("over" in n for n in pl.notes)
+    assert bracket_positions(102.0, 4, spacing=32.0, rough=False) == [3.0, 35.0, 67.0, 99.0]
+    assert suggest_count(102.0, spacing=32.0) == 4 and suggest_count(48.0, spacing=32.0) == 2
+    # a different spacing, and 0 = the old inset layout
+    assert plan(Shelf(length=102, depth=18, spacing=24).checked()).positions == [3.0, 27.0, 51.0, 75.0, 99.0]
+    assert plan(Shelf(length=102, depth=18, spacing=0).checked()).positions == [6.0, 36.0, 66.0, 96.0]
+    # a count the spacing cannot hold falls back to the inset layout
+    assert plan(Shelf(length=60, depth=18, bracket_count=4).checked()).positions == [6.0, 22.0, 38.0, 54.0]
+
+
+def test_spacing_round_trips_through_the_saved_form():
+    from cabgen.shelf import form_dict, shelf_to_form
+    sh = Shelf(length=102, depth=18, spacing=32).checked()
+    assert shelf_to_form(sh)["spacing"] == "32"
+    assert Shelf.from_dict(form_dict(shelf_to_form(sh))).spacing == 32.0
+    assert Shelf.from_dict(form_dict({"length": "102", "depth": "18"})).spacing == 32.0   # older saved item

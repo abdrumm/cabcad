@@ -35,22 +35,24 @@ import io
 import math
 from dataclasses import asdict, dataclass, field
 
+from . import hardware as hw
 from .units import fmt_in, parse_in
 
 # ---- Rakks catalog (official table, install sheet V2022.1.0) -------------------------------
 BRACKETS = {
-    "EH-1209": dict(name="Rakks EH-1209", arm=9.0, leg=12.0, width=2.0, max_depth=13.0, load_lb=650),
-    "EH-1212": dict(name="Rakks EH-1212", arm=12.0, leg=12.0, width=2.0, max_depth=18.0, load_lb=450),
-    "EH-1818": dict(name="Rakks EH-1818", arm=18.0, leg=18.0, width=2.0, max_depth=25.0, load_lb=450),
-    "EH-1824": dict(name="Rakks EH-1824", arm=24.0, leg=18.0, width=2.0, max_depth=30.0, load_lb=450),
+    m: dict(name=f"Rakks {m}", arm=d["arm"], leg=d["leg"], width=d["width"], max_depth=d["max_depth"],
+            load_lb=d["load_lb"], stem_h=d["stem_h"], thick=d["thick"])
+    for m, d in hw.models().items()
 }
 DEFAULT_BRACKET = "EH-1212"
-BRACKET_COLORS = ("White", "Black", "Clear anodized", "Mill (unfinished)")   # Rakks finishes (subset)
+BRACKET_COLORS = tuple(hw.all_finish_labels())   # every Rakks EH finish; a model offers some of them
 MAX_SPACING_STUDS = 48.0     # Rakks: into studs or blocking, 4 screws per bracket
 MAX_SPACING_SAFE = 32.0      # Rakks: metal studs, or only 2 screws. CabCad suggests with this one
 MAX_ARM_OVERHANG = 7.0       # Rakks figure: counter past the arm, "7" max"
 SCREWS_PER_BRACKET = 4
 WALL_SCREW = '1/4" x 2-1/2"'
+DEFAULT_SPACING = 32.0      # on centre: every other stud at 16" OC (Brook, Dec 5); 32" is also the Rakks metal-stud limit
+MIN_END = 3.0                # closest a bracket centre sits to an end when laid out by spacing (Brook: 3" on 102")
 DEFAULT_INSET = 6.0          # centre of the end bracket to the end of the shelf (inferred, under the 7" figure)
 
 # ---- shelf rules ---------------------------------------------------------------------------
@@ -89,6 +91,7 @@ class Shelf:
     bracket_color: str = "White"
     bracket_count: int | None = None     # None = suggest
     inset: float = DEFAULT_INSET
+    spacing: float = DEFAULT_SPACING     # on centre, brackets centred on the shelf; 0 = use inset
     job: str = ""
     job_no: str = ""
     client: str = ""
@@ -106,7 +109,7 @@ class Shelf:
 
     def checked(self) -> "Shelf":
         self.edges = "".join(e for e in EDGES if e in str(self.edges).upper())
-        for name in ("length", "depth", "thick", "inset"):
+        for name in ("length", "depth", "thick", "inset", "spacing"):
             setattr(self, name, float(getattr(self, name)))
         if self.length < 6 or self.length > 288:
             raise ShelfError("Shelf length must be between 6 and 288 inches.")
@@ -114,10 +117,20 @@ class Shelf:
             raise ShelfError("Shelf depth must be between 3 and 96 inches.")
         if not 0.25 <= self.thick <= 3:
             raise ShelfError("Shelf thickness must be between 1/4 and 3 inches.")
+        if self.spacing and not 8 <= self.spacing <= 96:
+            raise ShelfError("Bracket spacing on centre must be between 8 and 96 inches (or 0 for the inset layout).")
         if self.inset < 1:
             raise ShelfError("Bracket inset must be at least 1 inch.")
         if self.bracket not in BRACKETS:
             raise ShelfError(f"Unknown bracket {self.bracket!r}. Choices: {', '.join(BRACKETS)}.")
+        key = hw.finish_key(self.bracket_color)
+        if not key:
+            raise ShelfError(f"Unknown bracket finish {self.bracket_color!r}. Choices: "
+                             f"{', '.join(BRACKET_COLORS)}.")
+        self.bracket_color = hw.finishes()[key]["label"]
+        if self.bracket_color not in hw.available_finishes(self.bracket):
+            raise ShelfError(f"Rakks does not list {self.bracket} in {self.bracket_color}. Choices: "
+                             f"{', '.join(hw.available_finishes(self.bracket))}.")
         if self.bracket_count is not None:
             self.bracket_count = int(self.bracket_count)
             if not 1 <= self.bracket_count <= 20:
@@ -166,20 +179,32 @@ def effective_inset(length: float, inset: float) -> float:
 
 
 def suggest_count(length: float, inset: float = DEFAULT_INSET,
-                  max_spacing: float = MAX_SPACING_SAFE) -> int:
-    """Fewest brackets whose spacing stays at or under `max_spacing` (32" by default, the
-    Rakks limit for metal studs or two screws, because the wall is not known). Two at least.
-    102" with a 6" inset: 90" between the end brackets, 90/32 -> 4 brackets at 30"."""
+                  max_spacing: float = MAX_SPACING_SAFE, spacing: float = 0.0) -> int:
+    """With `spacing` (on centre): as many brackets as fit at that spacing with the end ones at
+    least MIN_END from the ends, two at least. 102" at 32": 96" between the end brackets -> 4.
+    Without it: fewest brackets whose spacing stays at or under `max_spacing`, from the inset."""
+    if spacing > 0:
+        return max(2, int((length - 2 * MIN_END) / spacing + 1e-9) + 1)
     span = length - 2 * effective_inset(length, inset)
     return max(2, math.ceil(span / max_spacing - 1e-9) + 1)
 
 
 def bracket_positions(length: float, count: int, inset: float = DEFAULT_INSET,
-                      rough: bool = True) -> list[float]:
-    """Bracket centre lines measured from the left end. Inset from both ends, the rest
-    evenly spaced. `rough` rounds to the nearest inch (half up) (the dims are rough, studs rule)."""
+                      rough: bool = True, spacing: float = 0.0) -> list[float]:
+    """Bracket centre lines measured from the left end.
+
+    With `spacing`: the brackets sit exactly that far apart (on centre) and the group is centred on
+    the shelf, so the ends are equal: 102" at 32" -> 3, 35, 67, 99. If the group does not fit
+    (an end bracket under MIN_END from the end) the inset layout is used instead.
+    Without it: inset from both ends, the rest evenly spaced. `rough` rounds the first bracket (or
+    each bracket) to the nearest inch, half up: the dims are rough, the studs rule."""
     if count == 1:
         xs = [length / 2.0]
+    elif spacing > 0 and (count - 1) * spacing <= length - 2 * MIN_END + 1e-9:
+        start = (length - (count - 1) * spacing) / 2.0
+        if rough:
+            start = float(math.floor(start + 0.5))
+        return [start + k * spacing for k in range(count)]
     else:
         i0 = effective_inset(length, inset)
         step = (length - 2 * i0) / (count - 1)
@@ -230,8 +255,8 @@ class ShelfPlan:
 def plan(sh: Shelf) -> ShelfPlan:
     sp = sh.spec
     auto = sh.bracket_count is None
-    n = suggest_count(sh.length, sh.inset) if auto else sh.bracket_count
-    pos = bracket_positions(sh.length, n, sh.inset)
+    n = suggest_count(sh.length, sh.inset, spacing=sh.spacing) if auto else sh.bracket_count
+    pos = bracket_positions(sh.length, n, sh.inset, spacing=sh.spacing)
     gaps = [b - a for a, b in zip(pos, pos[1:])]
     warn: list[str] = []
     notes: list[str] = []
@@ -291,6 +316,17 @@ def finish_note(sh: Shelf) -> str:
     return ""
 
 
+def hardware_lines(sh: Shelf, pl: ShelfPlan) -> list[dict]:
+    """The HARDWARE table for the drawing, parts list and packing list: brackets first."""
+    return hw.shelf_hardware(sh.bracket, sh.bracket_color, pl.count)
+
+
+def hardware_cost(sh: Shelf, pl: ShelfPlan) -> float | None:
+    """List price of the brackets (Rakks, finish and size picked), or None if not listed."""
+    price = hw.rakks_price(sh.bracket, sh.bracket_color)
+    return None if price is None else round(price * pl.count, 2)
+
+
 def work_order_text(sh: Shelf, pl: ShelfPlan) -> str:
     """SHOP / SEND text in the style of the QuickBase production lines (paste, do not auto-write)."""
     lam = f"Plastic Laminate ({sh.lam_grade})" if sh.lam_faces else sh.core
@@ -303,9 +339,11 @@ def work_order_text(sh: Shelf, pl: ShelfPlan) -> str:
     lines.append(f"Edge band: {sh.edges_text()}")
     for s in sheet_requirements(sh, pl):
         lines.append("NOTE: " + s)
-    lines += ["", "SEND", f"({pl.count}) {sh.spec['name']} Brackets - "
-              f"Color: {sh.bracket_color} for shelf",
-              f"({pl.screws}) {WALL_SCREW} wall screws for the brackets (confirm who supplies)"]
+    lines += ["", "SEND"]
+    for ln in hardware_lines(sh, pl):
+        fin = f" - Color: {ln['finish']}" if ln["finish"] else ""
+        lines.append(f"({ln['qty']}) {ln['mfr']} {ln['model']}: {ln['desc']}{fin}")
+    lines.append("NOTE: " + hw.INSTALLER_NOTE)
     return "\n".join(lines)
 
 
@@ -332,11 +370,14 @@ def parts_rows(sh: Shelf, pl: ShelfPlan) -> list[dict]:
         rows.append(dict(item="Edge band total", description=sh.edges_text(),
                          qty=round(pl.eb_in / 12.0, 2), unit="linear ft net",
                          size=f"buy {pl.eb_ft_buy} ft with {EB_WASTE * 100:.0f}% allowance", notes=""))
-    rows.append(dict(item="Bracket", description=f"{sh.spec['name']}, {sh.bracket_color}", qty=pl.count,
+    hl = hardware_lines(sh, pl)
+    br = hl[0]
+    rows.append(dict(item="Bracket", description=f"{br['mfr']} {br['model']}, {br['finish']}", qty=pl.count,
                      unit="ea", size=f"{fmt_in(sh.spec['arm'])} x {fmt_in(sh.spec['leg'])}",
-                     notes=f"{sh.spec['load_lb']} lb each, evenly distributed static load (Rakks)"))
-    rows.append(dict(item="Wall screws", description=f"{WALL_SCREW}, {SCREWS_PER_BRACKET} per bracket",
-                     qty=pl.screws, unit="ea", size="", notes="confirm who supplies; 5/32\" pilot, toe into stud"))
+                     notes=f"{sh.spec['load_lb']} lb each, evenly distributed static load (Rakks). {br['note']}"))
+    for ln in hl[1:]:
+        rows.append(dict(item="Fastener", description=f"{ln['mfr']} {ln['model']}: {ln['desc']}",
+                         qty=ln["qty"], unit=ln["unit"], size=ln["finish"], notes=ln["note"]))
     return rows
 
 
@@ -359,14 +400,24 @@ def parts_md(sh: Shelf, pl: ShelfPlan) -> str:
             "|---|---|---|---|---|---|"]
     for r in parts_rows(sh, pl):
         out.append(f"| {r['item']} | {r['description']} | {r['qty']} | {r['unit']} | {r['size']} | {r['notes']} |")
-    out += ["", "## Bracket positions (rough, centre of bracket from the left end)", "",
+    out += [""] + hw.hardware_md(hardware_lines(sh, pl), "Hardware (qty, maker, model, finish)")
+    cost = hardware_cost(sh, pl)
+    if cost is not None:
+        out += [f"Brackets at Rakks list price: {pl.count} x ${hw.rakks_price(sh.bracket, sh.bracket_color):.2f} = "
+                f"${cost:.2f} (rakks.com, Dec 5, 2026; freight, tax and quantity discounts not included).", ""]
+    out += ["**Installer note (on the packing list and the shop PDF):** " + hw.INSTALLER_NOTE, "",
+            "### Packing checklist", ""] + hw.hardware_checklist(hardware_lines(sh, pl)) + [""]
+    out += ["## Bracket positions (rough, centre of bracket from the left end)", "",
             "| # | From left end | From right end | To next |", "|---|---|---|---|"]
     for i, x in enumerate(pl.positions):
         nxt = fmt_in(pl.spacings[i]) if i < len(pl.spacings) else ""
         out.append(f"| {i + 1} | {fmt_in(x)} | {fmt_in(sh.length - x)} | {nxt} |")
     out += ["", f"{pl.count} bracket(s){' (suggested)' if pl.count_auto else ''}, "
-            f"inset {fmt_in(pl.positions[0])} each end. Rough: land every bracket on a stud or "
-            "blocking; final positions follow the studs.", ""]
+            f"{fmt_in(pl.positions[0])} from the left end, {fmt_in(sh.length - pl.positions[-1])} from the right"
+            + (f", {fmt_in(sh.spacing)} on centre" if sh.spacing and pl.count > 1 and
+               all(abs(g - sh.spacing) < 1e-6 for g in pl.spacings) else "")
+            + ". Rough: centre every bracket on a stud (all 4 wall screws into it) or blocking; "
+            "final positions follow the studs.", ""]
     if pl.warnings or pl.notes:
         out += ["## Check", ""] + [f"- {w}" for w in pl.warnings + pl.notes] + [""]
     fn = finish_note(sh)
@@ -402,6 +453,7 @@ def form_dict(form: dict) -> dict:
         bracket=str(form.get("bracket") or DEFAULT_BRACKET),
         bracket_color=str(form.get("bracket_color") or "White"),
         bracket_count=int(cnt) if cnt else None, inset=num("inset", DEFAULT_INSET),
+        spacing=num("spacing", DEFAULT_SPACING),
         job=str(form.get("job") or ""), job_no=str(form.get("job_no") or ""),
         client=str(form.get("client") or ""), rev=str(form.get("rev") or "A"),
         location=str(form.get("location") or ""))
@@ -411,7 +463,7 @@ def shelf_to_form(sh: Shelf) -> dict:
     """A Shelf as the form the shelf page posts (what a saved job item stores)."""
     f = {"length": f"{sh.length:g}", "depth": f"{sh.depth:g}", "thick": f"{sh.thick:g}", "core": sh.core,
          "lam_color": sh.lam_color, "lam_grade": sh.lam_grade, "bracket": sh.bracket,
-         "bracket_color": sh.bracket_color, "inset": f"{sh.inset:g}", "location": sh.location}
+         "bracket_color": sh.bracket_color, "inset": f"{sh.inset:g}", "spacing": f"{sh.spacing:g}", "location": sh.location}
     if sh.bracket_count is not None:
         f["bracket_count"] = str(sh.bracket_count)
     if sh.lam_top:

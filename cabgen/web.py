@@ -1613,7 +1613,8 @@ def shelf_view(form: dict | None) -> dict:
         lam_top=bool(form.get("lam_top")), lam_bottom=bool(form.get("lam_bottom")),
         lam_color=g("lam_color"), lam_grade=g("lam_grade", "Post Form Grade"), edges={e for e in "FBLR" if form.get(f"eb_{e}")},
         bracket=g("bracket", DEFAULT_BRACKET), bracket_color=g("bracket_color", "White"),
-        bracket_count=g("bracket_count"), inset=g("inset", f"{DEFAULT_INSET:g}"))
+        bracket_count=g("bracket_count"), inset=g("inset", f"{DEFAULT_INSET:g}"),
+        spacing=g("spacing", "32"))
 
 
 SHELF_JS = r"""<script>
@@ -1621,6 +1622,16 @@ SHELF_JS = r"""<script>
   const f = document.getElementById('shelfform'), out = document.getElementById('shelfplan');
   const cnt = document.getElementById('bracket_count');
   let timer = null;
+  const AVAIL = __AVAIL__;
+  const model = document.getElementById('bracket'), fin = document.getElementById('bracket_color');
+  function finishes() {
+    const ok = AVAIL[model.value] || [];
+    for (const o of fin.options) { o.disabled = ok.indexOf(o.value) < 0; }
+    if (fin.options[fin.selectedIndex] && fin.options[fin.selectedIndex].disabled) {
+      for (const o of fin.options) { if (!o.disabled) { fin.value = o.value; break; } }
+    }
+  }
+  model.addEventListener('change', finishes); finishes();
   async function check() {
     const L = parseFloat(f.length.value), D = parseFloat(f.depth.value);
     if (!(L > 0 && D > 0)) { out.hidden = true; return; }
@@ -1629,6 +1640,8 @@ SHELF_JS = r"""<script>
       const d = await r.json();
       if (d.error) { out.hidden = false; out.className = 'warn'; out.textContent = d.error; return; }
       cnt.placeholder = 'auto ' + d.suggested;
+      const sku = document.getElementById('bracketsku');
+      sku.textContent = d.sku ? ('Rakks ' + d.sku + (d.price ? ', list $' + d.price.toFixed(2) + ' each, $' + d.total.toFixed(2) + ' for ' + d.count : '')) : '';
       out.hidden = false; out.className = '';
       out.innerHTML = '<b>' + d.count + '</b> bracket' + (d.count === 1 ? '' : 's') +
         ' at <b>' + d.positions.join('", ') + '"</b> from the left end (rough; studs decide).';
@@ -1641,6 +1654,12 @@ SHELF_JS = r"""<script>
   check();
 })();
 </script>"""
+
+
+def _avail_json() -> str:
+    """Which finishes Rakks lists for each EH model, for the finish dropdown."""
+    from . import hardware as hw
+    return json.dumps({m: hw.available_finishes(m) for m in hw.models()})
 
 
 def _shelf_form(view: dict, error: str = "") -> str:
@@ -1659,7 +1678,9 @@ def _shelf_form(view: dict, error: str = "") -> str:
 <div class="brand">CabCad<span class="muted">shelf</span></div>
 <div class="actions">
 <button type="submit" formaction="/shelf-2d" formtarget="_blank" title="One 11x17 page for the shop and the installers: top, front and side views, edge detail, bracket spots, notes">Shelf 2D</button>
-<button type="submit" class="ghost" formaction="/shelf-parts" formtarget="_blank" title="Parts and materials: shelf, laminate area, edge band, brackets, special-order flags, QuickBase-style text">Parts list</button>
+<button type="submit" class="ghost" formaction="/shelf-parts" formtarget="_blank" title="Parts and materials: shelf, laminate area, edge band, brackets, hardware list with part numbers, special-order flags, QuickBase-style text">Parts list</button>
+<button type="submit" class="ghost" formaction="/shelf-render" formtarget="_blank" title="Picture of the shelf on its brackets, in the bracket finish picked, plus a close-up of one bracket">3D picture</button>
+<button type="submit" class="ghost" formaction="/shelf-step" title="STEP file of the shelf and the real Rakks bracket solids (finish colour included) for Omacad or any CAD program">STEP</button>
 </div>
 </header>
 <section class="jobline" aria-label="Job">
@@ -1685,19 +1706,22 @@ def _shelf_form(view: dict, error: str = "") -> str:
 </section>
 <section class="opts" aria-label="Brackets">
 <div class="opt"><span class="optlabel">Bracket</span>{sel("bracket", view["bracket"], list(BRACKETS), "Bracket model")}
-{sel("bracket_color", view["bracket_color"], BRACKET_COLORS, "Bracket color")}</div>
+{sel("bracket_color", view["bracket_color"], BRACKET_COLORS, "Bracket finish")}
+<span class="muted" id="bracketsku" aria-live="polite"></span></div>
 <div class="opt"><span class="optlabel">Count</span><input type="number" class="cnt" id="bracket_count" name="bracket_count" min="1" max="20" step="1" value="{h(view['bracket_count'])}" placeholder="auto" aria-label="Bracket count"></div>
+<div class="opt"><span class="optlabel">Spacing on centre</span><div class="w"><input type="number" name="spacing" min="0" max="96" step="0.5" value="{h(view['spacing'])}" aria-label="Bracket spacing on centre"><span>in (32 = every other 16 in stud; 0 = use the inset)</span></div></div>
 <details class="opt"><summary>More</summary>
-<div class="opt"><span class="optlabel">Inset, end to bracket centre</span><div class="w"><input type="number" name="inset" min="1" max="24" step="0.5" value="{h(view['inset'])}"><span>in (default {DEFAULT_INSET:g})</span></div></div></details>
+<div class="opt"><span class="optlabel">Inset, end to bracket centre (spacing 0 only)</span><div class="w"><input type="number" name="inset" min="1" max="24" step="0.5" value="{h(view['inset'])}"><span>in (default {DEFAULT_INSET:g})</span></div></div></details>
 </section>
 <div id="shelfplan" hidden></div>
 <p class="foot">3/4" birch, laminate top and bottom, edge band front, left and right, on Rakks brackets. A sheet longer than 8 ft is flagged as a special order on the drawing and the parts list. The PDFs are saved in out/shelf/ beside the form.</p>
 </form>
-{SHELF_JS}"""
+{SHELF_JS.replace("__AVAIL__", _avail_json())}"""
 
 
-def _handle_shelf(form: dict, out_dir: Path, what: str) -> tuple[bytes | None, str, str]:
-    """what: '2d' (PDF) or 'parts' (markdown). Returns (body, content type, error page)."""
+def _handle_shelf(form: dict, out_dir: Path, what: str) -> tuple[bytes | None, str, str, str]:
+    """what: '2d' (PDF), 'parts' (markdown), 'step' (STEP solids) or 'render' (PNG).
+    Returns (body, content type, error page, download file name)."""
     from .shelf import Shelf, ShelfError, form_dict, parts_md, plan
     from .shelf_sheet import write_shelf
 
@@ -1708,10 +1732,14 @@ def _handle_shelf(form: dict, out_dir: Path, what: str) -> tuple[bytes | None, s
         stem = f"{_slug(sh.job_no or sh.job or 'shelf')}-{_slug(form.get('item_name') or 'shelf').lower()}"
         files = write_shelf(sh, out_dir / "shelf", stem=stem)
     except (ShelfError, RuntimeError, OSError) as exc:
-        return None, "", _shelf_form(view, error=str(exc))
+        return None, "", _shelf_form(view, error=str(exc)), ""
     if what == "2d":
-        return files["pdf"].read_bytes(), "application/pdf", ""
-    return files["parts_md"].read_bytes(), "text/plain; charset=utf-8", ""
+        return files["pdf"].read_bytes(), "application/pdf", "", ""
+    if what == "step":
+        return files["step"].read_bytes(), "model/step", "", files["step"].name
+    if what == "render":
+        return files["render"].read_bytes(), "image/png", "", ""
+    return files["parts_md"].read_bytes(), "text/plain; charset=utf-8", "", ""
 
 
 def _shelf_check(form: dict) -> dict:
@@ -1721,7 +1749,11 @@ def _shelf_check(form: dict) -> dict:
     except ShelfError as exc:
         return {"error": str(exc)}
     pl = plan(sh)
-    return {"count": pl.count, "suggested": suggest_count(sh.length, sh.inset),
+    from . import hardware as hw
+    price = hw.rakks_price(sh.bracket, sh.bracket_color)
+    return {"count": pl.count, "suggested": suggest_count(sh.length, sh.inset, spacing=sh.spacing),
+            "sku": hw.rakks_sku(sh.bracket, sh.bracket_color), "price": price,
+            "total": round(price * pl.count, 2) if price is not None else None,
             "positions": [f"{x:g}" for x in pl.positions],
             "flags": sheet_requirements(sh, pl), "warnings": pl.warnings + pl.notes}
 
@@ -1903,9 +1935,11 @@ def _make_handler(out_dir: Path, host: str = "127.0.0.1", port: int = 8777):
             print(f"  {self.address_string()} {fmt % args}")
 
         # -- helpers --------------------------------------------------------
-        def _send(self, body: bytes, ctype: str, status: int = 200) -> None:
+        def _send(self, body: bytes, ctype: str, status: int = 200, filename: str = "") -> None:
             self.send_response(status)
             self.send_header("Content-Type", ctype)
+            if filename:
+                self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
             self.send_header("Content-Length", str(len(body)))
             # Never let the browser reuse an old page or script: after a code update a
             # plain reload must show the new form (Brook, Oct 27: sink button missing).
@@ -2151,12 +2185,14 @@ def _make_handler(out_dir: Path, host: str = "127.0.0.1", port: int = 8777):
                 else:
                     self._send(pdf, "application/pdf")
                 return
-            if path in ("/shelf-2d", "/shelf-parts"):
-                body, ctype, page = _handle_shelf(form, out_dir, "2d" if path == "/shelf-2d" else "parts")
+            if path in ("/shelf-2d", "/shelf-parts", "/shelf-step", "/shelf-render"):
+                what = {"/shelf-2d": "2d", "/shelf-parts": "parts", "/shelf-step": "step",
+                        "/shelf-render": "render"}[path]
+                body, ctype, page, fname = _handle_shelf(form, out_dir, what)
                 if body is None:
                     self._page(page)
                 else:
-                    self._send(body, ctype)
+                    self._send(body, ctype, filename=fname)
                 return
             if path in ("/ss-2d", "/ss-text"):
                 from .web_ss import handle_ss

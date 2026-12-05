@@ -1,0 +1,41 @@
+{
+  "maker": "Rakks (Rangine Corporation)",
+  "product": "EH Surface-mounted Counter Support Bracket",
+  "product_url": "https://rakks.com/product/surface-mount-eh-support-bracket/",
+  "read": "2026-12-05",
+  "formats_offered": {
+    "official_downloads": [
+      {"what": "2D CAD DWG, all four EH sizes (AutoCAD 2007, 12-14-15)", "url": "https://rakks.com/wp-content/themes/Rakks/pdfs/cad/counter-brackets-surface-mounted-2015.dwg"},
+      {"what": "2D CAD PDF of the same drawing", "url": "https://rakks.com/wp-content/themes/Rakks/pdfs/cad/counter-brackets-surface-mounted-2015.pdf"},
+      {"what": "BIM / 3D zip: DWG (R14 mesh), SketchUp SKP, Revit RFA 2018-2022", "url": "https://rakks.com/wp-content/uploads/2021/07/Rakks_EH_Counter_Support_Brackets_BIM_3D.zip"},
+      {"what": "Everything above plus the install sheet in one zip", "url": "https://rakks.com/download/Rakks-surface-mount-eh-support-bracket.zip"},
+      {"what": "Install sheet V2022.1.0", "url": "https://www.rakks.com/install/support-hardware/Rakks_EH_Counter_Support_Bracket_2022.1.0.pdf"}
+    ],
+    "step": "none. Rakks does not publish STEP, IGES or STL for the EH bracket.",
+    "cabcad_model": "CabCad builds the bracket from the dimensions on the official 2D CAD sheet (cabgen/rakks_model.py) and writes its own STEP. The official files stay in assets/hardware/rakks/official/ (git-ignored) for checking only."
+  },
+  "license": "Rakks terms of use (rakks.com, read 2026-12-05): CAD and BIM files are for internal, non-commercial business use. No redistribution, and no modification for public or commercial use, without written permission from Rangine. So the Rakks files are not in the public CabCad repo. This file holds published dimensions, part numbers and list prices only.",
+  "extrusion_note": "Each bracket is two mitered T-extrusions (a wall leg and a shelf arm). Flange 2 in wide. Stem depth equals the stem_h below.",
+  "holes_note": "From the dimensioned Rakks 2015 CAD sheet: 5/16 in holes (accept 1/4 in screws), a pair 1 in apart across the 2 in flange, rows 2 in from each end of the leg and of the arm. Rakks install sheets describe the pair as 1-1/4 in; the dimensioned CAD sheet is used. Holes are factory made, the drawing shows them for stud and blocking layout.",
+  "finishes": {
+    "white":   {"label": "White",              "rakks_name": "Off-White",                "suffix": "W/P", "color": "#f2f1ec"},
+    "black":   {"label": "Black",              "rakks_name": "Black Powder Coat",        "suffix": "B",   "color": "#25262a"},
+    "clear":   {"label": "Clear anodized",     "rakks_name": "Clear Anodized",           "suffix": "A",   "color": "#c9ced3"},
+    "silver":  {"label": "Silver (matte)",     "rakks_name": "Matte Silver Powder Coat", "suffix": "S",   "color": "#a9adb2"},
+    "mill":    {"label": "Mill (unfinished)",  "rakks_name": "Mill (Unfinished)",        "suffix": "",    "color": "#b9bdc2"},
+    "red":     {"label": "Red",                "rakks_name": "Red Powder Coat",          "suffix": "R",   "color": "#b3261e"},
+    "yellow":  {"label": "Yellow",             "rakks_name": "Yellow Powder Coat",       "suffix": "Y",   "color": "#e0b400"}
+  },
+  "models": {
+    "EH-1209": {"arm": 9.0,  "leg": 12.0, "width": 2.0, "stem_h": 2.0, "thick": 0.25,  "max_depth": 13.0, "load_lb": 650, "weight_lb": 1.6,
+                "prices": {"white": 51.40, "black": 53.90, "clear": 57.95, "silver": 53.90, "mill": 43.95}},
+    "EH-1212": {"arm": 12.0, "leg": 12.0, "width": 2.0, "stem_h": 2.0, "thick": 0.25,  "max_depth": 18.0, "load_lb": 450, "weight_lb": 1.85,
+                "prices": {"white": 52.55, "black": 54.95, "clear": 59.30, "silver": 54.95, "mill": 45.40}},
+    "EH-1818": {"arm": 18.0, "leg": 18.0, "width": 2.0, "stem_h": 2.0, "thick": 0.25,  "max_depth": 25.0, "load_lb": 450, "weight_lb": 2.9,
+                "prices": {"white": 61.65, "black": 64.65, "clear": 69.95, "silver": 64.65, "mill": 54.95, "red": 61.65, "yellow": 61.65}},
+    "EH-1824": {"arm": 24.0, "leg": 18.0, "width": 2.0, "stem_h": 3.0, "thick": 0.188, "max_depth": 30.0, "load_lb": 450, "weight_lb": 3.5,
+                "prices": {"white": 72.45, "black": 75.95, "clear": 83.95, "silver": 75.95, "mill": 64.65}}
+  },
+  "prices_note": "List prices (USD, each) read from the Rakks product page variation table on 2026-12-05. Quantity discounts, freight and tax are not in them. Dealer price may differ.",
+  "weights_note": "Rakks shipping weights from the product page (lb each, 2026-12-05). CabCad checks its solid against them."
+}

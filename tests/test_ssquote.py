@@ -39,7 +39,7 @@ def test_quote_text_lists_sizes_ends_splash_and_the_sink():
     assert '102" x 4" (back)' in text and '98" x 4" (back)' in text
     assert "Finished ends: Left and Right" in text
     assert "Finished ends: Right" in text
-    assert "Undermount, sink by plumber, location TBD, cutout per sink template" in text
+    assert "Undermount. Sink size TBA. Sink provided by plumber. We will deliver to you. Cut sink hole after sink is received; sink centerline 19\" from left edge." in text
     assert "Sink cutout: none" in text
     assert FINISH_NOTE in text
     assert "unchosen, quote midgrade" in text
@@ -63,7 +63,7 @@ def test_sheet_has_plans_section_callout_and_the_title_block():
     assert "PLAN VIEW" in svg and "SECTION" in svg
     assert "Top A" in svg and "Top B" in svg
     assert "FIN. END" in svg
-    assert "UNDERMOUNT - sink by plumber, location TBD" in svg
+    assert "UNDERMOUNT SINK" in svg and "sink centerline 19&quot; from left edge" in svg
     assert "SOLID SURFACE INC." in svg
     assert FINISH_NOTE in svg
     assert "260709" in svg and "Design &amp; Build Corporation" in svg
@@ -145,3 +145,44 @@ def test_cli_ssquote_writes_pdf_and_text(tmp_path, capsys):
     assert "102" in text and "98" in text and FINISH_NOTE in text
     out = capsys.readouterr().out
     assert "260709-ss-quote-2d.pdf" in out
+
+
+def test_sink_centerline_given_or_centred_over_a_cabinet():
+    from cabgen.ssquote import DEFAULT_SINK_POS, SSError, Top
+    assert DEFAULT_SINK_POS == "Sink size TBA. Sink provided by plumber. We will deliver to you."
+    a = Top(label="A", length=102, sink="undermount", sink_x=19).checked()
+    assert a.sink_x == 19 and a.sink_note() == "Sink size TBA. Sink provided by plumber. We will deliver to you. Cut sink hole after sink is received; sink centerline 19\" from left edge." and "TBD" not in a.sink_text()
+    # helper: cabinet starts 1" in (the overhang), 36" wide -> centreline 19"
+    b = Top(label="A", length=102, sink="undermount", cab_off=1, cab_w=36).checked()
+    assert b.sink_x == 19.0
+    # no location given: the note only, no "location TBD" text
+    c = Top(label="A", length=102, sink="undermount").checked()
+    assert c.sink_x == 0 and c.sink_text() == "Undermount. " + DEFAULT_SINK_POS + " Cut sink hole after sink is received."
+    # an item saved with the old default picks up the new note
+    d = Top(label="A", length=102, sink="undermount", sink_pos="location TBD, cutout per sink template").checked()
+    assert d.sink_pos == DEFAULT_SINK_POS
+    import pytest
+    with pytest.raises(SSError, match="must be on the top"):
+        Top(label="A", length=102, sink="undermount", sink_x=140).checked()
+
+
+def test_sheet_marks_only_the_sink_centerline_no_cutout():
+    from cabgen.ss_sheet import quote_page
+    svg = "".join(quote_page(job_260709()).parts)
+    assert "19&quot; to sink centerline" in svg and "CL SINK" in svg
+    assert "Sink size TBA. Sink provided by plumber. We will deliver to you. Cut sink hole after sink is received; sink centerline 19&quot; from left edge." in svg
+    assert "sink size TBA" not in svg          # no cutout size or position is implied
+    assert "stroke-dasharray=\"0.08,0.06\"" not in svg
+    assert "location TBD" not in svg
+    q = job_260709()
+    assert q.tops[0].ends == "LR" and q.tops[0].sink_x == 19.0
+
+
+def test_sink_x_round_trips_through_the_form():
+    from cabgen.ssquote import form_to_quote, quote_to_form
+    q = form_to_quote(quote_to_form(job_260709()))
+    assert q.tops[0].sink_x == 19.0 and q.tops[1].sink == "none"
+    f = quote_to_form(job_260709())
+    f.pop("t1_sink_x")
+    f["t1_cab_off"], f["t1_cab_w"] = "1", "36"
+    assert form_to_quote(f).tops[0].sink_x == 19.0

@@ -20,7 +20,8 @@ SPLASH_NAMES = {"B": "Back", "L": "Left", "R": "Right"}
 SINK_KINDS = ("none", "undermount", "drop-in")
 SINK_LABELS = {"none": "None", "undermount": "Undermount", "drop-in": "Drop-in"}
 DEFAULT_SINK_BY = "sink by others"
-DEFAULT_SINK_POS = "location TBD, cutout per sink template"
+DEFAULT_SINK_POS = "Sink size TBA. Sink provided by plumber. We will deliver to you."
+_OLD_SINK_POS = "cutout per sink template"      # the old default said "location TBD, cutout per sink template"
 UNCHOSEN = "unchosen, quote midgrade"
 FINISH_NOTE = "Finishes are unchosen and quoted at mid-level pricing"
 DEFAULT_THICK = 1.5
@@ -58,7 +59,10 @@ class Top:
     ends: str = ""                    # any of L R; blank = none
     sink: str = "none"                # none / undermount / drop-in
     sink_by: str = DEFAULT_SINK_BY
-    sink_pos: str = DEFAULT_SINK_POS
+    sink_pos: str = DEFAULT_SINK_POS  # the note printed with the cutout
+    sink_x: float = 0.0               # sink centreline from the left end of the top; 0 = not given
+    cab_off: float = 0.0              # helper: cabinet's left edge from the left end of the top
+    cab_w: float = 0.0                # helper: cabinet width; sink centred over it when sink_x is blank
     finish: str = ""                  # blank = unchosen, quote midgrade
 
     def checked(self) -> "Top":
@@ -92,6 +96,17 @@ class Top:
         self.sink = kind
         self.sink_by = " ".join((self.sink_by or "").split()) or DEFAULT_SINK_BY
         self.sink_pos = " ".join((self.sink_pos or "").split()) or DEFAULT_SINK_POS
+        if _OLD_SINK_POS in self.sink_pos.lower():          # items saved before the note changed
+            self.sink_pos = DEFAULT_SINK_POS
+        self.sink_x = float(self.sink_x or 0)
+        self.cab_off = float(self.cab_off or 0)
+        self.cab_w = float(self.cab_w or 0)
+        if self.has_sink():
+            if self.sink_x <= 0 and self.cab_w > 0:
+                self.sink_x = self.cab_off + self.cab_w / 2.0       # centred over the cabinet
+            if self.sink_x < 0 or self.sink_x > self.length:
+                raise SSError(f"{self.label}: the sink centreline ({fmt_in(self.sink_x)}) must be on the "
+                              f"top, 0 to {fmt_in(self.length)} from the left end.")
         self.finish = " ".join((self.finish or "").split())
         if self.finish.lower() in ("unchosen", "un-chosen"):
             self.finish = ""
@@ -137,18 +152,31 @@ class Top:
     def has_sink(self) -> bool:
         return self.sink != "none"
 
+    def sink_loc_text(self) -> str:
+        """'centerline 19" from the left edge' or '' when no location is given."""
+        return f'sink centerline {fmt_in(self.sink_x)} from left edge' if self.sink_x > 0 else ""
+
+    def sink_note(self) -> str:
+        """The note printed on the drawing and in the text: no cutout size or position is implied."""
+        loc = self.sink_loc_text()
+        tail = f"Cut sink hole after sink is received; {loc}." if loc else "Cut sink hole after sink is received."
+        return f"{self.sink_pos} {tail}"
+
     def sink_text(self) -> str:
         if not self.has_sink():
             return "none"
-        return f"{SINK_LABELS[self.sink]}, {self.sink_by}, {self.sink_pos}"
+        return f"{SINK_LABELS[self.sink]}. {self.sink_note()}"
+
+    def sink_callout_lines(self) -> list[str]:
+        """Lines drawn under the plan: the kind, then the note."""
+        if not self.has_sink():
+            return []
+        return [f"{SINK_LABELS[self.sink].upper()} SINK", self.sink_note()]
 
     def sink_callout(self) -> str:
-        """Short line drawn next to the dashed cutout."""
-        if not self.has_sink():
-            return ""
-        kind = SINK_LABELS[self.sink].upper()
-        loc = "location TBD" if "tbd" in self.sink_pos.lower() else self.sink_pos
-        return f"{kind} - {self.sink_by}, {loc}"
+        """One line for the quote table."""
+        lines = self.sink_callout_lines()
+        return ". ".join(lines) if lines else ""
 
     def quote_block(self) -> list[str]:
         """The lines Solid Surface Inc. needs for this top."""
@@ -282,6 +310,9 @@ def form_to_quote(form: dict) -> SSQuote:
             sink=str(form.get(p + "sink") or "none"),
             sink_by=str(form.get(p + "sink_by") or DEFAULT_SINK_BY),
             sink_pos=str(form.get(p + "sink_pos") or DEFAULT_SINK_POS),
+            sink_x=_num(form.get(p + "sink_x"), 0) or 0.0,
+            cab_off=_num(form.get(p + "cab_off"), 0) or 0.0,
+            cab_w=_num(form.get(p + "cab_w"), 0) or 0.0,
             finish=str(form.get(p + "finish") or ""),
         ))
     return SSQuote(tops=tops, job=form.get("job", ""), job_no=form.get("job_no", ""),
@@ -304,6 +335,7 @@ def quote_to_form(q: SSQuote) -> dict:
             p + "sink": t.sink,
             p + "sink_by": t.sink_by,
             p + "sink_pos": t.sink_pos,
+            p + "sink_x": f"{t.sink_x:g}" if t.sink_x else "",
             p + "finish": t.finish,
         })
         for e in t.ends:
@@ -346,6 +378,7 @@ def ss_view(form: dict | None) -> dict:
             "sink": g(p + "sink", "none") or "none",
             "sink_by": g(p + "sink_by", DEFAULT_SINK_BY),
             "sink_pos": g(p + "sink_pos", DEFAULT_SINK_POS),
+            "sink_x": g(p + "sink_x"), "cab_off": g(p + "cab_off"), "cab_w": g(p + "cab_w"),
             "finish": g(p + "finish"),
         })
         if not tops[-1]["splash"] and (not tops[-1]["splash_h"] or tops[-1]["splash_h"] == f"{DEFAULT_SPLASH_H:g}"):
@@ -361,7 +394,7 @@ def job_260709() -> SSQuote:
     """The two tops Brook asked to quote on 260709 (Major Tool Plant P20 Remodel)."""
     a = Top(label="Top A", qty=1, length=102, depth=25, thick=1.5, splash_h=4, splash="B",
             ends="LR", sink="undermount", sink_by="sink by plumber",
-            sink_pos=DEFAULT_SINK_POS, finish="")
+            sink_pos=DEFAULT_SINK_POS, sink_x=19.0, finish="")
     b = Top(label="Top B", qty=1, length=98, depth=25, thick=1.5, splash_h=4, splash="B",
             ends="R", sink="none", finish="")
     return SSQuote(tops=[a, b], job="Major Tool Plant P20 Remodel", job_no="260709",

@@ -19,14 +19,16 @@ import subprocess
 from pathlib import Path
 
 from . import branding as br
+from . import hardware as hw
 from .client_sheet import (
     DIM, INK, LAMTOP, M, PAGE_H, PAGE_W, SCALES, SOFT, WALL, Job, _fit, _hdim, _vdim,
     _wall_band, begin_sheet, sheet_zones,
 )
 from .shelf import (
     EDGE_NAMES, MAX_SPACING_SAFE, MAX_SPACING_STUDS, SCREWS_PER_BRACKET, WALL_SCREW,
-    Shelf, ShelfPlan, finish_note, parts_csv, parts_md, plan, sheet_requirements,
+    Shelf, ShelfPlan, finish_note, hardware_lines, parts_csv, parts_md, plan, sheet_requirements,
 )
+from .hardware_sheet import hardware_table, note_block
 from .svg import Svg, hatch
 from .units import fmt_in
 
@@ -78,19 +80,22 @@ def build_notes(sh: Shelf, pl: ShelfPlan) -> list[tuple[str, list[tuple[str, boo
     build.append((f"Overall thickness about {fmt_in(sh.total_thick)} (laminate taken as "
                   f"{_thk(sh.lam_t)} a face, inferred).", False))
     pos = ", ".join(fmt_in(x) for x in pl.positions)
+    br0 = hardware_lines(sh, pl)[0]
     inst = [
-        (f"({pl.count}) {sh.spec['name']} brackets, {sh.bracket_color.lower()}, "
+        (f"({pl.count}) Rakks {br0['model']} brackets, {br0['finish'].lower()}, "
          f"{fmt_in(sh.spec['arm'])} x {fmt_in(sh.spec['leg'])}. Rated {sh.spec['load_lb']} lb each, "
-         "evenly distributed static load (Rakks).", False),
-        (f"Land every bracket on a stud or blocking. {SCREWS_PER_BRACKET} screws each, "
-         f"{WALL_SCREW}, 5/32\" pilots, toed into the stud.", False),
-        (f"Bracket spots are ROUGH: centres at {pos} from the left end. Final spots follow the "
-         f"studs. Keep spacing at or under {fmt_in(MAX_SPACING_SAFE)} (metal studs or two screws); "
-         f"{fmt_in(MAX_SPACING_STUDS)} is the most, into wood studs or blocking with "
+         "evenly distributed static load (Rakks). Hardware list: see the HARDWARE table.", False),
+        ("Centre each bracket on a stud and drive all 4 wall screws (#14 x 2-1/2\" stud screw) into it. "
+         "Toggle anchors are backup only, for a hole that misses the stud (installer note, HARDWARE block).", False),
+        (f"Bracket spots are ROUGH: centres at {pos} from the left end"
+         + (f", {fmt_in(sh.spacing)} on centre (every other 16\" stud)" if sh.spacing and pl.count > 1 and
+            all(abs(g - sh.spacing) < 1e-6 for g in pl.spacings) else "")
+         + f". Final spots follow the studs. Keep spacing at or under {fmt_in(MAX_SPACING_SAFE)} (also "
+         f"covers metal studs); {fmt_in(MAX_SPACING_STUDS)} is the most, into wood studs or blocking with "
          f"{SCREWS_PER_BRACKET} screws.", False),
         ("Shelf back edge to the wall, brackets centred under the shelf. Fasten the shelf to the "
-         "brackets with screws short enough not to break through the top face "
-         f"({fmt_in(sh.thick)} shelf: 1/2\" max), or construction adhesive.", False),
+         f"brackets with the #14 x 3/4\" screws ({SCREWS_PER_BRACKET} per bracket): about 1/2\" bites into "
+         f"the {fmt_in(sh.total_thick)} shelf, and longer screws can break through the top face.", False),
     ]
     if sh.location:
         inst.insert(0, (f"Location: {sh.location}.", False))
@@ -133,6 +138,27 @@ def _heading(svg: Svg, x: float, y: float, title: str, extra: str = "") -> None:
         svg.text(x + len(title) * 0.17 * 0.68 + 0.18, y, extra, size=0.1, fill=SOFT)
 
 
+def _shade(color: str, k: float) -> str:
+    c = color.lstrip("#")
+    rgb = [int(c[i:i + 2], 16) for i in (0, 2, 4)]
+    return "#" + "".join(f"{max(0, min(255, int(v * k))):02x}" for v in rgb)
+
+
+def _bracket_front(svg: Svg, sh: Shelf, cx: float, y: float, s: float, fill: str) -> None:
+    """The wall leg seen from the front: its 2" flange against the wall (with the four 5/16" holes
+    of the Rakks CAD sheet) and the stem standing out toward you. y is the shelf underside."""
+    from .rakks_model import HOLE_DIA, HOLE_FROM_END, HOLE_PAIR
+    sp = sh.spec
+    bw, leg = sp["width"] * s, sp["leg"] * s
+    svg.rect(cx - bw / 2, y, bw, leg, fill=fill, stroke=INK, sw=0.008)
+    stem_w = max(sp["thick"] * s, 0.014)
+    svg.rect(cx - stem_w / 2, y, stem_w, leg, fill=_shade(fill, 0.8), stroke=INK, sw=0.005)
+    r = max(HOLE_DIA / 2 * s, 0.011)
+    for row in (HOLE_FROM_END, sp["leg"] - HOLE_FROM_END):
+        for dx in (-HOLE_PAIR / 2, HOLE_PAIR / 2):
+            svg.circle(cx + dx * s, y + row * s, r, fill="#ffffff", stroke=INK, sw=0.005)
+
+
 def _front_view(svg: Svg, sh: Shelf, pl: ShelfPlan, X, y0: float, s: float) -> float:
     """Shelf edge-on from the front, brackets under it. Returns the bottom y used."""
     t = max(sh.total_thick * s, 0.06)
@@ -144,8 +170,10 @@ def _front_view(svg: Svg, sh: Shelf, pl: ShelfPlan, X, y0: float, s: float) -> f
     svg.rect(X(-3), y_top - 0.05, (sh.length + 6) * s, wall_y1 - y_top + 0.05, fill="#f4f6f8",
              stroke=br.RULE, sw=0.006)
     svg.text(X(-3) + 0.06, wall_y1 - 0.06, "WALL", size=0.08, fill=SOFT)
+    fill = hw.finish_color(sh.bracket_color)
+    stem_w = max(sh.spec["thick"] * s, 0.012)
     for k, c in enumerate(pl.positions):
-        svg.rect(X(c) - bw / 2, y_top + t, bw, leg, fill=BRACKET_FILL, stroke=INK, sw=0.008)
+        _bracket_front(svg, sh, X(c), y_top + t, s, fill)
         svg.line(X(c), y_top - 0.12, X(c), y_top + t + leg + 0.1, stroke=SOFT, sw=0.005, dash="0.06,0.04")
         svg.text(X(c), y_top + t + leg + 0.2, fmt_in(c), size=0.1, anchor="middle", weight="bold", fill=INK)
         svg.text(X(c), y_top + t + 0.2, str(k + 1), size=0.11, anchor="middle", weight="bold", fill=INK)
@@ -218,12 +246,6 @@ def _top_view(svg: Svg, sh: Shelf, pl: ShelfPlan, X, y0: float, s: float) -> flo
         _vdim(svg, xr, Y(arm), Y(sh.depth), f"{fmt_in(sh.depth - arm)} past", size=0.09)
     else:
         _vdim(svg, xr, Y(0), Y(arm), f"{fmt_in(arm)} arm", size=0.09)
-    # legend
-    lx, ly = X(sh.length) + 0.7, Y(0) + 0.05
-    svg.line(lx, ly + 0.1, lx + 0.3, ly + 0.1, stroke=nv, sw=0.035)
-    svg.text(lx + 0.38, ly + 0.13, "edge band", size=0.085, fill=DIM)
-    svg.rect(lx, ly + 0.27, 0.3, 0.1, fill="none", stroke=DIM, sw=0.008, dash="0.07,0.05")
-    svg.text(lx + 0.38, ly + 0.36, "bracket", size=0.085, fill=DIM)
     return Y(sh.depth) + 0.45
 
 
@@ -251,13 +273,20 @@ def _side_view(svg: Svg, sh: Shelf, box) -> None:
         svg.rect(X(0), y, sh.depth * ss, lt, fill=LAMTOP, stroke=INK, sw=0.006)
     if "F" in sh.edges:
         svg.rect(X(0) - 0.045, y_top, 0.045, yb - y_top, fill=br.NAVY, stroke="none", sw=0)
-    # bracket: arm under the shelf, leg on the wall, diagonal brace (schematic)
-    bt = 0.045
-    svg.rect(X(sh.depth - arm), yb, arm * ss, bt, fill=BRACKET_FILL, stroke=INK, sw=0.006)
-    svg.rect(wx - bt, yb, bt, leg * ss, fill=BRACKET_FILL, stroke=INK, sw=0.006)
-    svg.line(X(sh.depth - arm), yb + bt, wx - bt, yb + leg * ss, stroke=INK, sw=0.006)
-    svg.text(X(sh.depth - arm * 0.55), yb + leg * ss * 0.55, sh.spec["name"], size=0.09, fill=DIM,
-             anchor="middle", rotate=-45)
+    # bracket: the Rakks profile. Two mitered T-extrusions, arm under the shelf, leg on the wall.
+    sp = sh.spec
+    h, tk = sp["stem_h"], sp["thick"]
+    fill = hw.finish_color(sh.bracket_color)
+    P = lambda u, v: (wx - u * ss, yb + v * ss)          # u out from the wall, v down from the shelf
+    arm_poly = [P(0, 0), P(arm, 0), P(arm - h, h), P(h, h)]
+    leg_poly = [P(0, 0), P(h, h), P(h, leg - h), P(0, leg)]
+    for poly in (arm_poly, leg_poly):
+        svg.poly(poly, fill=fill, stroke=INK, sw=0.008)
+    # flange edges (the 1/4" flange against the shelf and the wall), the stem is the rest
+    svg.line(*P(tk, tk), *P(arm - tk, tk), stroke=INK, sw=0.005)
+    svg.line(*P(tk, tk), *P(tk, leg - tk), stroke=INK, sw=0.005)
+    tx, ty = P(arm / 2, h)
+    svg.text(tx, ty + 0.15, hw.rakks_sku(sh.bracket, sh.bracket_color), size=0.085, fill=DIM, anchor="middle")
     _hdim(svg, X(0), wx, y_top - 0.22, f"{fmt_in(sh.depth)} deep", size=0.1, ext_to=y_top - 0.02)
     ydim = yb + leg * ss + 0.32
     if sh.depth > arm + 0.05:
@@ -335,6 +364,27 @@ def _bracket_table(svg: Svg, sh: Shelf, pl: ShelfPlan, x: float, y: float, w: fl
     svg.text(x, y + 0.5 + pl.count * step + 0.04, "rough, centre of bracket", size=0.07, fill=SOFT)
 
 
+def _right_column(svg: Svg, sh: Shelf, pl: ShelfPlan, x: float, y: float, w: float, y_end: float) -> None:
+    """HARDWARE table, the installer note, then the legend."""
+    lines = hardware_lines(sh, pl)
+    yb = hardware_table(svg, lines, x, y, w, max_h=max(1.5, (y_end - y) - 1.9))
+    yb = note_block(svg, "INSTALLER NOTE:", hw.INSTALLER_NOTE, x, yb + 0.1, w, size=0.088)
+    # legend
+    ly = yb + 0.12
+    nv = br.NAVY
+    svg.line(x, ly + 0.05, x + 0.3, ly + 0.05, stroke=nv, sw=0.035)
+    svg.text(x + 0.38, ly + 0.08, "edge band", size=0.085, fill=DIM)
+    svg.rect(x + 1.4, ly, 0.3, 0.1, fill="none", stroke=DIM, sw=0.008, dash="0.07,0.05")
+    svg.text(x + 1.78, ly + 0.08, "bracket under the shelf", size=0.085, fill=DIM)
+    from .rakks_model import HOLE_DIA, HOLE_FROM_END, HOLE_PAIR
+    sp = sh.spec
+    note_block(svg, "BRACKET:", (f"{hw.rakks_sku(sh.bracket, sh.bracket_color)}, two T-extrusions "
+               f"({fmt_in(sp['width'])} flange, {fmt_in(sp['stem_h'])} stem, {sp['thick']:g}\" thick) mitered at the "
+               f"corner. Holes, 4 in the wall leg and 4 in the arm: 5/16\" dia. for 1/4\" screws, a pair "
+               f"{fmt_in(HOLE_PAIR)} apart across the flange, rows {fmt_in(HOLE_FROM_END)} in from each end "
+               "(Rakks CAD sheet)."), x, ly + 0.3, w, size=0.088)
+
+
 # --------------------------------------------------------------------------- page
 def shelf_job(sh: Shelf) -> Job:
     st = {"client": sh.client, "job_no": sh.job_no, "rev": sh.rev,
@@ -348,9 +398,10 @@ def shelf_page(sh: Shelf, date: str | None = None) -> Svg:
     svg = Svg(PAGE_W, PAGE_H)
     (cx, cy, cw, ch), (lx, ly, lw, lh) = sheet_zones()
     left = 0.95                                   # room for the depth dimension on the left
+    right_w = 5.6                                 # right column: HARDWARE table, installer note, legend
     # one scale for the front and the top view: fits the width, and the height budget
     bracket_drop = sh.spec["leg"] + sh.total_thick
-    s_w = (cw - left - 1.9) / sh.length
+    s_w = (cw - left - right_w - 0.95) / sh.length
     s_h = (6.15 - 2.05) / (bracket_drop + sh.depth)
     s, words = _snap_scale(min(s_w, s_h))
     ox = cx + left
@@ -359,9 +410,10 @@ def shelf_page(sh: Shelf, date: str | None = None) -> Svg:
     y = _front_view(svg, sh, pl, X, cy, s)
     y = _top_view(svg, sh, pl, X, y + 0.02, s)
     y3 = y + 0.05
-    r3h = (PAGE_H - M - 0.06) - y3
-    side_w, det_w = 4.5, 4.0
+    _right_column(svg, sh, pl, cx + cw - right_w, cy + 0.02, right_w, y3 - 0.12)
+    side_w, det_w = 3.8, 3.3
     svg.line(cx, y3 - 0.02, cx + cw, y3 - 0.02, stroke=br.RULE, sw=0.006)
+    r3h = (PAGE_H - M - 0.06) - y3
     _side_view(svg, sh, (cx, y3, side_w, r3h))
     _edge_detail(svg, sh, (cx + side_w + 0.1, y3, det_w, r3h))
     block_x = PAGE_W - M - 2.6
@@ -402,4 +454,7 @@ def write_shelf(sh: Shelf, out_dir: Path, stem: str | None = None, png: bool = F
     out["parts_md"].write_text(parts_md(sh, pl), encoding="utf-8")
     out["parts_csv"].write_text(parts_csv(sh, pl), encoding="utf-8")
     out["json"].write_text(json.dumps(sh.to_dict(), indent=2), encoding="utf-8")
+    from .shelf3d import write_render, write_shelf_step
+    out["step"] = write_shelf_step(sh, out_dir / f"{stem}.step", pl)
+    out["render"] = write_render(sh, out_dir, f"{stem}-3d", pl)
     return out
