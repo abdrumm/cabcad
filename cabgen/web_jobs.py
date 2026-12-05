@@ -40,6 +40,7 @@ MENU_CSS = """<style>
   .jp form.inline { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: end; margin: .5rem 0 1rem; }
   .jp form.inline label { flex: 1 1 11rem; font-size: .72rem; margin: 0; }
   .jp form.inline label.sm { flex: 0 0 8rem; }
+  .jp form.inline label.wide { flex: 2 1 22rem; }
   .jp button, .jp a.btn { font: inherit; font-weight: 600; font-size: .85rem; padding: .35rem 1rem; border-radius: 6px;
         border: 1px solid #8886; background: transparent; color: inherit; cursor: pointer; text-decoration: none; display: inline-block; }
   .jp button.primary { background: #3b82f6; color: #fff; }
@@ -179,6 +180,7 @@ def job_page(cur: dict, revs: list[str], msg: str = "", error: str = "") -> str:
     rev_links = " ".join(
         (f'<b>{h(r)}</b>' if r == cur["rev"] else f'<a href="/job/open?no={h(cur["job_no"])}&rev={h(r)}">{h(r)}</a>')
         + (" (latest)" if r == cur["latest"] else "") for r in revs)
+    lines = cur.get("lines") or {}
     flash = f'<p class="flash">{h(msg)}</p>' if msg else ""
     err = f'<p class="bad">{h(error)}</p>' if error else ""
     old = ('<p class="bad">You are on an older revision. Saving changes this revision, not the latest.</p>'
@@ -191,6 +193,16 @@ def job_page(cur: dict, revs: list[str], msg: str = "", error: str = "") -> str:
 <label>Project<input type="text" name="project" required value="{h(cur['project'])}"></label>
 <button type="submit">Update</button></form>
 <p class="note">Match QuickBase exactly. These three and the revision letter go on every title block of this job.</p>
+<h2>Header on every PDF</h2>
+<form method="post" action="/job/header" class="inline">
+<label class="wide">Install address<input type="text" name="address" value="{h(cur.get('address', ''))}" placeholder="TBD"></label>
+<label>Site contact<input type="text" name="site_contact" value="{h(cur.get('site_contact', ''))}" placeholder="TBD"></label>
+<label class="sm">Site phone<input type="text" name="site_phone" value="{h(cur.get('site_phone', ''))}" placeholder="TBD"></label>
+<label class="sm" title="QuickBase line / WO number (the Order value) for the kitchen run and cabinets">Line: cabinets<input type="text" name="line_run" value="{h(lines.get('run', ''))}" placeholder="TBD"></label>
+<label class="sm" title="Line for the solid surface quote">Line: solid surface<input type="text" name="line_ss" value="{h(lines.get('ss', ''))}" placeholder="TBD"></label>
+<label class="sm" title="Line for the shelf">Line: shelf<input type="text" name="line_shelf" value="{h(lines.get('shelf', ''))}" placeholder="TBD"></label>
+<button type="submit">Save header</button></form>
+<p class="note">Job #, Line, Client, Project, install address and site contact print on every PDF and parts list for the carpenters, the warehouse, the installers, Solid Surface Inc and the purchaser. Anything left blank prints TBD. The Line can also be changed on each tool's form.</p>
 <h2>Items in this job (revision {h(cur['rev'])})</h2>
 <table class="jl"><thead><tr><th>Tool</th><th>Item</th><th>Saved</th></tr></thead><tbody>{items}</tbody></table>{notes}
 <p><a class="btn" href="/run?new=1">+ Kitchen run</a> <a class="btn" href="/ss?new=1">+ Solid surface quote</a> <a class="btn" href="/shelf?new=1">+ Shelf</a></p>

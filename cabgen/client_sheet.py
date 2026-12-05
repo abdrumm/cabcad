@@ -672,9 +672,9 @@ def _fit(text: str, size: float, width: float) -> str:
 
 # Identity block, bottom right. The 44d9aa1 block was 5.2 in wide and a third
 # of the sheet tall (19.1 sq in). This one is half that width and about a
-# quarter of that area: 2.6 x 1.83 in.
+# quarter of that area: 2.6 x 2.05 in (it grew for the job header).
 BLOCK_W = 2.6
-BLOCK_H = 1.83
+BLOCK_H = 2.05
 # Cabinets table sits immediately left of that block, same bottom edge.
 SCHED_W = 5.85
 SCHED_GAP = 0.12
@@ -722,11 +722,6 @@ def _identity_block(svg: Svg, job: Job, date: str, drawing: str, page: str,
     raw = (job.name or "").strip()
     if raw.lower() == "cabinet group":
         raw = ""
-    title = raw + (f"  \u00b7  No. {st['job_no']}" if st.get("job_no") else "")
-    title = title.strip(" \u00b7")
-    if title:
-        shown, size = _fit_line(title, w - 2 * pad, max_size=0.08, min_size=0.065)
-        svg.text(x + pad, y + 0.34, shown, size=size, fill=br.INK)
     nb, nu = len(job.bases), len(job.uppers)
     sheet = page.replace("Page ", "") if page else "1 of 1"
     kind = "none"
@@ -740,15 +735,31 @@ def _identity_block(svg: Svg, job: Job, date: str, drawing: str, page: str,
         ("QTY", cabinets or f"{nb + nu} ({nb} base, {nu} upper)"),
         st.get("block_last") or ("COUNTER", kind),   # a shelf sheet swaps this one
     ]
-    # The client gets the full width so it reads as it is in QuickBase (t836u).
-    client, csize = _fit_line(str(st.get("client") or "\u2014"), w - 2 * pad - 0.36, max_size=0.072, min_size=0.055)
-    svg.text(x + pad, y + 0.52, "CLIENT", size=0.048, fill=br.SOFT)
-    svg.text(x + pad + 0.34, y + 0.52, client, size=csize, weight="bold", fill=br.INK)
+    # Job header on every sheet (Brook, t847u): Job #, Line, Client, Project, install address and
+    # site contact. Whatever is not known prints TBD.
+    from . import jobheader as jh
+    hv = jh.from_settings(st, raw)
+    lab = 0.40
+    half = (w - 2 * pad) / 2
+    ry = y + 0.35
+    svg.text(x + pad, ry, "JOB #", size=0.048, fill=br.SOFT)
+    svg.text(x + pad + lab - 0.06, ry, _fit(jh.tbd(hv["job_no"]), 0.078, half - lab), size=0.078,
+             weight="bold", fill=br.INK)
+    svg.text(x + pad + half, ry, "LINE", size=0.048, fill=br.SOFT)
+    svg.text(x + pad + half + 0.30, ry, _fit(jh.tbd(hv["line"]), 0.078, half - 0.30), size=0.078,
+             weight="bold", fill=br.INK)
+    for label, value, mx in (("CLIENT", hv["client"], 0.072), ("PROJECT", hv["project"], 0.072),
+                             ("ADDRESS", hv["address"], 0.068),
+                             ("CONTACT", jh.contact_text(hv["site_contact"], hv["site_phone"]), 0.068)):
+        ry += 0.165
+        shown, size = _fit_line(jh.tbd(value), w - 2 * pad - lab, max_size=mx, min_size=0.052)
+        svg.text(x + pad, ry, label, size=0.048, fill=br.SOFT)
+        svg.text(x + pad + lab, ry, shown, size=size, weight="bold", fill=br.INK)
     col_w = (w - 2 * pad) / 2
     for i, (label, value) in enumerate(facts):
         col, row = i % 2, i // 2
         xx = x + pad + col * col_w
-        yy = y + 0.70 + row * 0.18
+        yy = y + 1.20 + row * 0.15
         svg.text(xx, yy, label, size=0.048, fill=br.SOFT)
         svg.text(xx + 0.34, yy, _fit(str(value), 0.072, col_w - 0.36), size=0.072,
                  weight="bold", fill=br.INK)

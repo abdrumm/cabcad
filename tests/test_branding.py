@@ -25,7 +25,7 @@ def test_every_client_page_has_the_logo_and_the_title_block(tmp_path):
         text = page.to_string()
         assert LOGO_VIEWBOX in text, i
         for words in ("Coppinger Exhibits", "9955 Westpoint Dr, Suite 150",
-                      "Indianapolis, IN 46256", "(317) 913-1400", "Jane Smith", "No. 26-114",
+                      "Indianapolis, IN 46256", "(317) 913-1400", "Jane Smith", ">26-114<", ">JOB #<",
                       ">B<", f">{i} of {len(pages)}<", "October 30, 2026", br.NAVY):
             assert words in text, (i, words)
 

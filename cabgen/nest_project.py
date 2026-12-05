@@ -586,8 +586,9 @@ def summary_rows(groups: dict[str, Group]) -> list[dict]:
     return rows
 
 
-def cutlist_text(groups: dict[str, Group], title: str, cabs, kerf: float) -> str:
-    out = [f"# {title} - nested cut list", "",
+def cutlist_text(groups: dict[str, Group], title: str, cabs, kerf: float, header: dict | None = None) -> str:
+    from . import jobheader as jh
+    out = [f"# {title} - nested cut list", ""] + jh.header_md(**(header or {})) + [
            f"Sheets {SHEET_W:g} x {SHEET_L:g} unless noted. Kerf {fmt_in(kerf)}. "
            "Panel saw rips strips, then crosscut, then the table saw rips blocks to width.",
            "Labels match the nest PDF and the parts in the CAD model.", "",
@@ -664,7 +665,7 @@ def _fit_text(svg: Svg, cx, cy, w, h, lines: list[tuple[str, float, str]]) -> No
             svg.text(cx, cy + y - s * 0.3, text, size=round(s, 4), anchor="middle", weight=weight)
 
 
-def sheet_page(sheet: Sheet, group: Group, title: str, page: int, pages: int) -> Svg:
+def sheet_page(sheet: Sheet, group: Group, title: str, page: int, pages: int, header: dict | None = None) -> Svg:
     svg = Svg(PAGE_W, PAGE_H)
     m = 0.4
     svg.rect(m / 2, m / 2, PAGE_W - m, PAGE_H - m, stroke=INK, sw=0.014)
@@ -749,7 +750,7 @@ def sheet_page(sheet: Sheet, group: Group, title: str, page: int, pages: int) ->
     steps = cut_steps(sheet)
     top = by + 0.6
     col_w, line_h, size = 5.2, 0.15, 0.1
-    per_col = int((PAGE_H - m - top - 0.1) // line_h)
+    per_col = int((PAGE_H - m - top - 0.6) // line_h)       # the bottom strip carries the job header
     svg.text(m + 0.1, top, "CUT ORDER", size=0.13, weight="bold")
     for n, line in enumerate(steps):
         col, row = divmod(n, per_col)
@@ -759,6 +760,8 @@ def sheet_page(sheet: Sheet, group: Group, title: str, page: int, pages: int) ->
             break
         svg.text(m + 0.1 + col * col_w, top + (row + 1) * line_h,
                  line[:95], size=size, family="DejaVu Sans Mono, monospace")
+    from . import jobheader as jh
+    jh.strip(svg, m + 0.1, PAGE_H - m - 0.34, PAGE_W - 2 * m - 0.2, header or {}, size=0.11, fill=INK)
     return svg
 
 
@@ -774,7 +777,7 @@ def _round_end_path(x, y, w, h, r, turned: bool) -> str:
             f"A{r:.4f},{r:.4f} 0 0 1 {x:.4f},{y + h - r:.4f} Z")
 
 
-def summary_page(groups: dict[str, Group], title: str, cabs, kerf: float, pages: int) -> Svg:
+def summary_page(groups: dict[str, Group], title: str, cabs, kerf: float, pages: int, header: dict | None = None) -> Svg:
     svg = Svg(PAGE_W, PAGE_H)
     m = 0.4
     svg.rect(m / 2, m / 2, PAGE_W - m, PAGE_H - m, stroke=INK, sw=0.014)
@@ -834,11 +837,13 @@ def summary_page(groups: dict[str, Group], title: str, cabs, kerf: float, pages:
              "Yield = part area / sheet area. Offcuts are leftovers at least "
              f"{_sz(MIN_OFFCUT)}\" each way; smaller leftovers and kerf count as waste. "
              "Back panels (1/2\") are nested on their own sheets.", size=0.12, fill=HAIR)
+    from . import jobheader as jh
+    jh.strip(svg, x0, PAGE_H - m - 0.72, PAGE_W - 2 * m - 0.4, header or {}, size=0.12, fill=INK)
     return svg
 
 
 def write_project_nest(groups: dict[str, Group], out_dir: Path, stem: str, title: str,
-                       cabs, kerf: float = KERF) -> list[Path]:
+                       cabs, kerf: float = KERF, header: dict | None = None) -> list[Path]:
     """PDF (summary + one page per sheet), cut list .csv and .md. Returns the paths."""
     out_dir.mkdir(parents=True, exist_ok=True)
     pages_dir = out_dir / f"{stem}-nest-pages"
@@ -848,7 +853,7 @@ def write_project_nest(groups: dict[str, Group], out_dir: Path, stem: str, title
     total = 1 + sum(len(g.sheets) for g in groups.values())
     svgs = []
     first = pages_dir / "p01-summary.svg"
-    summary_page(groups, title, cabs, kerf, total).write(str(first))
+    summary_page(groups, title, cabs, kerf, total, header).write(str(first))
     svgs.append(first)
     page = 1
     for g in groups.values():
@@ -856,7 +861,7 @@ def write_project_nest(groups: dict[str, Group], out_dir: Path, stem: str, title
         for sh in g.sheets:
             page += 1
             path = pages_dir / f"p{page:02d}-{safe}-{sh.index}.svg"
-            sheet_page(sh, g, title, page, total).write(str(path))
+            sheet_page(sh, g, title, page, total, header).write(str(path))
             svgs.append(path)
     written = []
     pdf = out_dir / f"{stem}-nest.pdf"
@@ -865,7 +870,7 @@ def write_project_nest(groups: dict[str, Group], out_dir: Path, stem: str, title
     csv_path = out_dir / f"{stem}-nest-cutlist.csv"
     csv_path.write_text(cutlist_csv(groups), encoding="utf-8")
     md_path = out_dir / f"{stem}-nest-cutlist.md"
-    md_path.write_text(cutlist_text(groups, title, cabs, kerf), encoding="utf-8")
+    md_path.write_text(cutlist_text(groups, title, cabs, kerf, header), encoding="utf-8")
     written += [csv_path, md_path]
     return written
 

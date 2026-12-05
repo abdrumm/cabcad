@@ -27,7 +27,9 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 TOOLS = {"run": "Kitchen run", "ss": "Solid surface quote", "shelf": "Shelf"}
-IDENTITY_KEYS = ("job_no", "client", "job", "rev", "_owned")      # the form fields the open job owns
+IDENTITY_KEYS = ("job_no", "client", "job", "rev", "_owned",
+                 "address", "site_contact", "site_phone")      # the form fields the open job owns
+LINE_TOOLS = tuple(TOOLS)                       # each tool can carry its own Line (QuickBase WO number)
 _NO = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,23}")
 
 
@@ -106,6 +108,7 @@ def create(no: str, client: str, project: str, root: Path | None = None, *,
     if exists(no, root):
         raise JobError(f"Job {no} is already saved. Open it from Jobs.")
     job = {"job_no": no, "client": client, "project": project, "rev": "A",
+           "address": "", "site_contact": "", "site_phone": "", "lines": {},
            "created": _now(), "updated": _now()}
     _write(job_dir(no, root) / "job.json", job)
     _write(job_dir(no, root) / "rev-A.json", {"rev": "A", "saved_at": _now(), "items": []})
@@ -139,6 +142,18 @@ def update_identity(no: str, client: str, project: str, root: Path | None = None
     if not client or not project:
         raise JobError("Client and Project title can't be blank.")
     job.update(client=client, project=project, updated=_now())
+    _write(job_dir(no, root) / "job.json", job)
+    return job
+
+
+def update_header(no: str, address: str = "", site_contact: str = "", site_phone: str = "",
+                  lines: dict | None = None, root: Path | None = None) -> dict:
+    """Installation address, site contact and the default Line for each tool. Blank prints TBD."""
+    job = load_job(no, root)
+    job.update(address=_one_line(address, 160), site_contact=_one_line(site_contact, 80),
+               site_phone=_one_line(site_phone, 40), updated=_now())
+    if lines is not None:
+        job["lines"] = {t: _one_line(lines.get(t, ""), 24) for t in LINE_TOOLS if _one_line(lines.get(t, ""), 24)}
     _write(job_dir(no, root) / "job.json", job)
     return job
 
@@ -186,11 +201,22 @@ def current(root: Path | None = None) -> dict | None:
     return {**job, "rev": rev, "latest": job["rev"], "items": data.get("items", [])}
 
 
-def stamp(form: dict, cur: dict | None) -> dict:
-    """The open job owns Job No., Client, Project and Rev: they go onto every title block."""
+def default_line(cur: dict | None, tool: str | None) -> str:
+    """The Line the open job gives a tool's documents ('' when none is set)."""
+    return str(((cur or {}).get("lines") or {}).get(tool or "", "") or "")
+
+
+def stamp(form: dict, cur: dict | None, tool: str | None = None) -> dict:
+    """The open job owns Job No., Client, Project, Rev, install address and site contact: they go
+    onto every title block. The Line is per document: a Line typed on the form stays, otherwise the
+    job's default for `tool` fills in."""
     if cur:
         form["job_no"], form["client"] = cur["job_no"], cur["client"]
         form["job"], form["rev"] = cur["project"], cur["rev"]
+        form["address"] = cur.get("address", "")
+        form["site_contact"], form["site_phone"] = cur.get("site_contact", ""), cur.get("site_phone", "")
+        if not str(form.get("line") or "").strip():
+            form["line"] = default_line(cur, tool)
         form["_owned"] = "1"
     else:
         form.pop("_owned", None)
@@ -274,7 +300,8 @@ def csv_to_form(path: Path) -> tuple[dict, list[str]]:
                       ("toe_kick_recess", "toe_kick_recess"), ("counter_depth", "counter_depth")):
         if settings.get(key) is not None:
             form[fkey] = f"{settings[key]:g}" if isinstance(settings[key], float) else str(settings[key])
-    for key in ("job", "client", "job_no", "rev", "finish_fronts", "finish_box", "finish_counter"):
+    for key in ("job", "client", "job_no", "rev", "line", "address", "site_contact", "site_phone",
+                "finish_fronts", "finish_box", "finish_counter"):
         if settings.get(key):
             form[key] = str(settings[key])
     counts = {"base": 0, "upper": 0}

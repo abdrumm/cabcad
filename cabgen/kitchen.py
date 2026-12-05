@@ -110,7 +110,7 @@ def load_kitchen(path: Path) -> tuple[dict, list[dict]]:
                            "base_depth", "toe_kick_h", "toe_kick_recess", "counter_depth"):
                     settings[key] = _float(value, f"{path.name} {key}")
                 elif key in ("base_walls", "filler_side", "counter", "splash_left", "splash_right",
-                             "job", "client", "job_no", "rev",
+                             "job", "client", "job_no", "rev", "line", "address", "site_contact", "site_phone",
                              "finish_fronts", "finish_box", "finish_counter"):
                     settings[key] = value
             continue
@@ -287,9 +287,11 @@ def row_labels(cabs: list[Cab]) -> list[dict]:
 def layout_text(cabs: list[Cab], settings: dict) -> str:
     for cab in cabs:
         enforce_upper_door_limit(cab.params)
+    from . import jobheader as jh
     lines = [
         "# Kitchen layout",
         "",
+        *jh.header_md(**jh.from_settings(settings, settings.get("job") or "")),
         f"Wall-cabinet bottoms are at {fmt_in(settings['upper_bottom'])}.",
         "A blank height or depth kept the style's size. Backs of the uppers",
         "sit on the same wall as the deepest base.",
@@ -473,7 +475,7 @@ def apply_discovered_rules(cabs: list[Cab], settings: dict) -> None:
 
 
 # Job facts and finish picks that ride along in the CSV as "# key=value" lines.
-JOB_TEXT_KEYS = ("job", "client", "job_no", "rev", "finish_fronts", "finish_box", "finish_counter")
+JOB_TEXT_KEYS = ("job", "client", "job_no", "rev", "line", "address", "site_contact", "site_phone", "finish_fronts", "finish_box", "finish_counter")
 
 
 def group_sheet(cabinets: list[dict], settings: dict | None = None) -> str:
@@ -715,10 +717,11 @@ def write_kitchen(sheet: Path, out_dir: Path, name: str, show: bool,
     except NestError as exc:
         extra = "".join(f"\n! {w}" for w in door_warns)
         return False, f"nesting: {exc}{extra}"
-    nest_files = write_project_nest(groups, out_dir, stem, name, cabs, kerf)
+    from . import jobheader as jh
+    nest_files = write_project_nest(groups, out_dir, stem, name, cabs, kerf, header=jh.from_settings(settings, settings.get("job") or ""))
     counter_path = out_dir / f"{stem}-counter.md"
     if counter:
-        counter_path.write_text(counter_text(counter), encoding="utf-8")
+        counter_path.write_text(counter_text(counter, header=jh.from_settings(settings, settings.get("job") or "")), encoding="utf-8")
         nest_files.append(counter_path)
     elif counter_path.exists():
         counter_path.unlink()

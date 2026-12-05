@@ -27,7 +27,7 @@ def _block(svg: str):
     hits = []
     for x, y, w, h in rects:
         x, y, w, h = map(float, (x, y, w, h))
-        if x > 12 and 2.4 <= w <= 4.0 and 1.2 <= h <= 2.0 and y > 8:
+        if x > 12 and 2.4 <= w <= 4.0 and 1.2 <= h <= 2.6 and y > 8:
             hits.append((x, y, w, h))
     return hits
 

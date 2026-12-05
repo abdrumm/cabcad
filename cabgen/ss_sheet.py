@@ -52,9 +52,10 @@ def _snap_scale(fit: float) -> tuple[float, str]:
 
 def ss_job(q: SSQuote) -> Job:
     n = q.top_count
-    st = {"client": q.client, "job_no": q.job_no, "rev": q.rev,
+    st = {"client": q.client, "job_no": q.job_no, "rev": q.rev, "line": q.line, "address": q.address,
+          "site_contact": q.site_contact, "site_phone": q.site_phone,
           "block_last": ("TYPE", "solid surface")}
-    return Job(name=q.job or "Solid surface", cabs=[], settings=st, boxes=[], codes={}, filler=None)
+    return Job(name=q.job, cabs=[], settings=st, boxes=[], codes={}, filler=None)
 
 
 def _heading(svg: Svg, x: float, y: float, title: str, extra: str = "") -> None:

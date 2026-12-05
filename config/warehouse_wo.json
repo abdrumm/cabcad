@@ -1,0 +1,25 @@
+{
+  "_note": "Warehouse work order defaults (Brook, t847u, Dec 5, 2026). Shop data, not code: edit here. A WO carries vehicle, crew and time. Unknown values print TBD.",
+  "default_time": "8:00 AM",
+  "vehicles": ["Van", "Box Truck"],
+  "types": {
+    "delivery": {
+      "label": "Delivery (meeting the installers on site)",
+      "vehicle": "",
+      "crew": 1,
+      "note": "Warehouse delivers and meets the installers. One warehouse worker. Van or Box Truck is picked per load, so the vehicle prints TBD until chosen."
+    },
+    "pickup_vendor": {
+      "label": "Pickup from a vendor (Solid Surface)",
+      "vehicle": "Van",
+      "crew": 1,
+      "note": "Van, one warehouse worker who drives."
+    },
+    "pickup_rework": {
+      "label": "Pickup from a jobsite for rework",
+      "vehicle": "",
+      "crew": 2,
+      "note": "Two warehouse workers. Vehicle follows the load (Van or Box Truck)."
+    }
+  }
+}

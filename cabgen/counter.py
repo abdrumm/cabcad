@@ -424,9 +424,10 @@ def _solid(c: Counter, fl: float, fr: float) -> None:
     _splashes(c, ss, 0.5)
 
 
-def counter_text(c: Counter) -> str:
+def counter_text(c: Counter, header: dict | None = None) -> str:
     """Readable parts list and laminate takeoff for the counter."""
-    out = [f"# Countertop {c.code} - {KINDS[c.kind]}", "",
+    from . import jobheader as jh
+    out = [f"# Countertop {c.code} - {KINDS[c.kind]}", ""] + jh.header_md(**(header or {})) + [
            f"{c.description}. {fmt_in(c.length)} long x {fmt_in(c.depth)} deep, top at "
            f"{fmt_in(c.top_z)} off the floor.",
            f"Left end: {'open, 1\" overhang, finished edge' if c.left_open else 'wall, flush'}"

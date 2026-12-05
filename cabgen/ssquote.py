@@ -197,6 +197,10 @@ class SSQuote:
     job_no: str = ""
     client: str = ""
     rev: str = "A"
+    line: str = ""
+    address: str = ""
+    site_contact: str = ""
+    site_phone: str = ""
 
     def checked(self) -> "SSQuote":
         if not self.tops:
@@ -209,6 +213,8 @@ class SSQuote:
         self.job_no = " ".join((self.job_no or "").split())
         self.client = " ".join((self.client or "").split())
         self.rev = (self.rev or "A").strip() or "A"
+        for k in ("line", "address", "site_contact", "site_phone"):
+            setattr(self, k, " ".join((getattr(self, k) or "").split()))
         return self
 
     @classmethod
@@ -217,7 +223,9 @@ class SSQuote:
         q = cls(tops=[Top(**{k: v for k, v in t.items() if k in Top.__dataclass_fields__})
                       for t in tops],
                 job=d.get("job", ""), job_no=d.get("job_no", ""),
-                client=d.get("client", ""), rev=d.get("rev", "A") or "A")
+                client=d.get("client", ""), rev=d.get("rev", "A") or "A",
+                line=d.get("line", ""), address=d.get("address", ""),
+                site_contact=d.get("site_contact", ""), site_phone=d.get("site_phone", ""))
         return q.checked()
 
     def to_dict(self) -> dict:
@@ -236,11 +244,12 @@ class SSQuote:
 
     def quote_text(self) -> str:
         """Plain text for the sheet and for pasting into an email to SSI."""
+        from . import jobheader as jh
         head = ["Solid Surface Inc. — quote", ""]
-        ident = "  ".join(p for p in (self.job_no, self.client, self.job,
-                                      f"Rev {self.rev}" if self.rev else "") if p)
-        if ident:
-            head += [ident, ""]
+        head += jh.header_lines(job_no=self.job_no, client=self.client, project=self.job, line=self.line,
+                                address=self.address, site_contact=self.site_contact,
+                                site_phone=self.site_phone)
+        head += [f"Rev: {self.rev}", ""] if self.rev else [""]
         body = []
         for t in self.tops:
             body.extend(t.quote_block())
@@ -316,13 +325,16 @@ def form_to_quote(form: dict) -> SSQuote:
             finish=str(form.get(p + "finish") or ""),
         ))
     return SSQuote(tops=tops, job=form.get("job", ""), job_no=form.get("job_no", ""),
-                   client=form.get("client", ""), rev=form.get("rev", "A") or "A").checked()
+                   client=form.get("client", ""), rev=form.get("rev", "A") or "A",
+                   line=form.get("line", ""), address=form.get("address", ""),
+                   site_contact=form.get("site_contact", ""), site_phone=form.get("site_phone", "")).checked()
 
 
 def quote_to_form(q: SSQuote) -> dict:
     """A quote as the flat form the page posts (what a saved job item stores)."""
     form = {"tcount": str(len(q.tops)), "job": q.job, "job_no": q.job_no,
-            "client": q.client, "rev": q.rev}
+            "client": q.client, "rev": q.rev, "line": q.line, "address": q.address,
+            "site_contact": q.site_contact, "site_phone": q.site_phone}
     for i, t in enumerate(q.tops, 1):
         p = f"t{i}_"
         form.update({
@@ -386,6 +398,7 @@ def ss_view(form: dict | None) -> dict:
     if not tops:
         return ss_view(None)
     return dict(job=g("job"), client=g("client"), job_no=g("job_no"), rev=g("rev", "A"),
+                line=g("line"), address=g("address"), site_contact=g("site_contact"), site_phone=g("site_phone"),
                 item_id=g("item_id"), item_name=g("item_name"), _owned=g("_owned"),
                 tcount=str(len(tops)), tops=tops)
 

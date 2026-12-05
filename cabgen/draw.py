@@ -451,7 +451,11 @@ def _notes_block(svg: Svg, p: Params, layout: Layout, parts: list[Part],
 
 # Same corner block as the Carpenter 2D sheets: half the old 5.2 in width.
 SHOP_BLOCK_W = 2.6
-SHOP_BLOCK_H = 1.83
+SHOP_BLOCK_H = 2.5
+
+# Job header (Job #, Line, Client, Project, install address, site contact) printed in the block.
+# generate() sets it for the cabinet it draws; unknown values print TBD.
+HEADER: dict = {}
 
 
 def _shop_chrome(svg: Svg, p: Params, sheet: int = 1, sheets: int = 1):
@@ -484,6 +488,19 @@ def _shop_chrome(svg: Svg, p: Params, sheet: int = 1, sheets: int = 1):
         yy = y + 0.50 + row * 0.36
         svg.text(xx, yy, k, size=0.045)
         svg.text(xx, yy + 0.11, v, size=0.07, weight="bold")
+    from . import jobheader as jh
+    hv = dict(HEADER)
+    hv.setdefault("project", "")
+    hy = y + 1.72
+    for label, value in (("JOB #", f"{jh.tbd(hv.get('job_no'))}    LINE {jh.tbd(hv.get('line'))}"),
+                         ("CLIENT", jh.tbd(hv.get("client"))), ("PROJECT", jh.tbd(hv.get("project"))),
+                         ("ADDRESS", jh.tbd(hv.get("address"))),
+                         ("CONTACT", jh.contact_text(hv.get("site_contact"), hv.get("site_phone")))):
+        room = SHOP_BLOCK_W - 0.16 - 0.45
+        svg.text(x + 0.08, hy, label, size=0.045)
+        svg.text(x + 0.08 + 0.45, hy, value if len(value) * 0.065 * 0.56 <= room else
+                 value[: max(8, int(room / (0.065 * 0.56)) - 1)] + "\u2026", size=0.065, weight="bold")
+        hy += 0.15
     # Elevations use the sheet above a cut-list band. The band is taller than
     # the corner block so the parts list still fits; it stops at the block.
     cut_h = 4.15

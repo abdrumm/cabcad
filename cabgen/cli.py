@@ -40,7 +40,9 @@ def svg_to_pdf(svg_path: Path) -> Path | None:
 
 
 def generate(p: Params, out_dir: Path, name: str | None = None,
-             with_omacad: bool = False) -> dict:
+             with_omacad: bool = False, header: dict | None = None) -> dict:
+    from . import draw as _draw
+    _draw.HEADER = dict(header or {})            # the job header on the shop drawing's block
     out_dir.mkdir(parents=True, exist_ok=True)
     parts, layout = build_parts(p)
     stem = name or (p.name.lower().replace(" ", "-") or "cabinet")
@@ -86,7 +88,7 @@ def generate(p: Params, out_dir: Path, name: str | None = None,
         warnings.append(f"nesting: {exc}")
     else:
         written += [str(path) for path in
-                    write_project_nest(nests, out_dir, stem, p.name or stem, cab_list, p.kerf)]
+                    write_project_nest(nests, out_dir, stem, p.name or stem, cab_list, p.kerf, header=header)]
 
     (out_dir / f"{stem}-params.json").write_text(json.dumps(p.to_dict(), indent=2), encoding="utf-8")
     written.append(str(out_dir / f"{stem}-params.json"))
@@ -274,7 +276,8 @@ def cmd_shelf(args: argparse.Namespace) -> int:
             length=args.length, depth=args.depth, thick=args.thick, core=args.core,
             lam_color=args.lam_color, lam_grade=args.lam_grade, bracket=args.bracket, bracket_color=args.bracket_color,
             bracket_count=args.brackets, inset=args.inset, spacing=args.spacing, job=args.job, job_no=args.job_no,
-            client=args.client, rev=args.rev, location=args.location)
+            client=args.client, rev=args.rev, location=args.location, line=args.line, address=args.address,
+            site_contact=args.site_contact, site_phone=args.site_phone)
         base.update({k: v for k, v in given.items() if v is not None})
         if args.lam_color and args.lam_color.lower() == "unchosen":
             base["lam_color"] = UNCHOSEN
@@ -353,6 +356,9 @@ def cmd_ssquote(args: argparse.Namespace) -> int:
             q.client = args.client
         if args.rev:
             q.rev = args.rev
+        for k in ("line", "address", "site_contact", "site_phone"):
+            if getattr(args, k, ""):
+                setattr(q, k, getattr(args, k))
         files = write_quote(q, Path(args.out), args.stem, png=True)
     except (SSError, TypeError, OSError, RuntimeError, json.JSONDecodeError) as exc:
         print(exc, file=sys.stderr)
@@ -434,6 +440,14 @@ def cmd_web(args: argparse.Namespace) -> int:
     return 0
 
 
+def _header_args(sp: argparse.ArgumentParser) -> None:
+    """The job-header fields every outgoing PDF carries (Line, install address, site contact)."""
+    sp.add_argument("--line", default=None, help="QuickBase line / WO number (the Order value) for this document")
+    sp.add_argument("--address", default=None, help="installation address (blank prints TBD)")
+    sp.add_argument("--site-contact", dest="site_contact", default=None, help="site contact name (blank prints TBD)")
+    sp.add_argument("--site-phone", dest="site_phone", default=None, help="site contact phone (blank prints TBD)")
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="cabgen", description="Cabinet shop drawing generator")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -510,6 +524,7 @@ def build_parser() -> argparse.ArgumentParser:
     sq.add_argument("--job-no", dest="job_no", default="")
     sq.add_argument("--client", default="")
     sq.add_argument("--rev", default="")
+    _header_args(sq)
     sq.add_argument("--out", default="out/ss")
     sq.add_argument("--stem", default=None)
     sq.set_defaults(func=cmd_ssquote)
@@ -535,6 +550,7 @@ def build_parser() -> argparse.ArgumentParser:
     sf.add_argument("--client", default=None)
     sf.add_argument("--rev", default=None)
     sf.add_argument("--location", default=None, help="where it goes, e.g. Area A")
+    _header_args(sf)
     sf.add_argument("--spec", default=None, help="JSON of the same fields (a saved <stem>.json)")
     sf.add_argument("--out", default="out/shelf")
     sf.add_argument("--stem", default=None, help="output file name stem (default <job no>-shelf)")

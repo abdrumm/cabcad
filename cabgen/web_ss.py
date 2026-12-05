@@ -5,6 +5,7 @@ from __future__ import annotations
 import html
 from pathlib import Path
 
+from . import jobheader
 from .ssquote import (
     DEFAULT_SINK_BY, DEFAULT_SINK_POS, SINK_KINDS, SINK_LABELS, SSError, form_to_quote, ss_view,
 )
@@ -132,6 +133,7 @@ def ss_form(view: dict, error: str = "", *, run_css: str, pills, own, num_opt=No
 <label>Client<input type="text" name="client" value="{h(view['client'])}" placeholder="Client name"{own(view)}></label>
 <label class="sm">Job no.<input type="text" name="job_no" value="{h(view['job_no'])}"{own(view)}></label>
 <label class="sm">Rev<input type="text" name="rev" value="{h(view['rev'])}"{own(view)}></label>
+{jobheader.form_fields_html(view, own(view))}
 <label>Item<input type="text" name="item_name" value="{h(view['item_name'])}" placeholder="Solid surface tops"></label>
 </section>
 {err}

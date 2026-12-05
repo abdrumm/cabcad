@@ -97,6 +97,10 @@ class Shelf:
     client: str = ""
     rev: str = "A"
     location: str = ""
+    line: str = ""                       # QuickBase line / WO number (the Order value) for this document
+    address: str = ""                    # installation address
+    site_contact: str = ""
+    site_phone: str = ""
 
     # ---- build / validate ----
     @classmethod
@@ -381,8 +385,14 @@ def parts_rows(sh: Shelf, pl: ShelfPlan) -> list[dict]:
     return rows
 
 
+def header_kw(obj) -> dict:
+    """Job header values (Job #, Line, Client, Project, address, site contact) of a Shelf or SSQuote."""
+    return dict(job_no=obj.job_no, client=obj.client, project=obj.job, line=obj.line, address=obj.address,
+                site_contact=obj.site_contact, site_phone=obj.site_phone, rev=obj.rev)
+
+
 def parts_csv(sh: Shelf, pl: ShelfPlan) -> str:
-    buf = io.StringIO()
+    buf = io.StringIO()      # data only: the job header is on the .md packing list and the PDFs
     w = csv.DictWriter(buf, fieldnames=["item", "description", "qty", "unit", "size", "notes"],
                        lineterminator="\n")
     w.writeheader()
@@ -392,8 +402,10 @@ def parts_csv(sh: Shelf, pl: ShelfPlan) -> str:
 
 def parts_md(sh: Shelf, pl: ShelfPlan) -> str:
     head = f"# Shelf parts{' - ' + sh.job if sh.job else ''}"
-    meta = [x for x in (f"Job {sh.job_no}" if sh.job_no else "", sh.client, sh.location) if x]
-    out = [head, "", " | ".join(meta) if meta else "", ""]
+    from . import jobheader as jh
+    out = [head, ""] + jh.header_md(**header_kw(sh))
+    if sh.location:
+        out += [f"Location: {sh.location}", ""]
     if pl.special_order:
         out += ["## SPECIAL ORDER", ""] + [f"- **{s}**" for s in sheet_requirements(sh, pl)] + [""]
     out += ["## Parts", "", "| Item | Description | Qty | Unit | Size | Notes |",
@@ -456,7 +468,9 @@ def form_dict(form: dict) -> dict:
         spacing=num("spacing", DEFAULT_SPACING),
         job=str(form.get("job") or ""), job_no=str(form.get("job_no") or ""),
         client=str(form.get("client") or ""), rev=str(form.get("rev") or "A"),
-        location=str(form.get("location") or ""))
+        location=str(form.get("location") or ""),
+        line=str(form.get("line") or ""), address=str(form.get("address") or ""),
+        site_contact=str(form.get("site_contact") or ""), site_phone=str(form.get("site_phone") or ""))
 
 
 def shelf_to_form(sh: Shelf) -> dict:

@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import jobstore as js
+from . import jobheader, jobstore as js
 from .cli import generate
 from .kitchen import (
     BASE_CHOICES, HANDLE_STYLES, KitchenError, STYLES, UPPER_CHOICES, posted_indexes, WALL_CHOICES,
@@ -304,13 +304,26 @@ def _own(view: dict) -> str:
     return ' readonly class="owned" title="Set by the open job. Change it on the job page."' if view.get("_owned") else ""
 
 
-def _open_view(view: dict, cur: dict | None, item: dict | None = None) -> dict:
+def _open_view(view: dict, cur: dict | None, item: dict | None = None, tool: str | None = None) -> dict:
     """Put the open job's identity (and the item being edited) onto a freshly built view."""
     if cur:
-        view.update(job=cur["project"], client=cur["client"], job_no=cur["job_no"], rev=cur["rev"], _owned="1")
+        view.update(job=cur["project"], client=cur["client"], job_no=cur["job_no"], rev=cur["rev"], _owned="1",
+                    address=cur.get("address", ""), site_contact=cur.get("site_contact", ""),
+                    site_phone=cur.get("site_phone", ""))
+        if not view.get("line"):
+            view["line"] = js.default_line(cur, tool)
     if item:
         view.update(item_id=item["id"], item_name=item["name"])
     return view
+
+
+def _tool_for(path: str) -> str:
+    """Which tool a posted path belongs to (picks the job's default Line for it)."""
+    if path.startswith("/shelf"):
+        return "shelf"
+    if path.startswith("/ss"):
+        return "ss"
+    return "run"
 
 
 def group_view(form: dict | None) -> dict:
@@ -349,8 +362,8 @@ def group_view(form: dict | None) -> dict:
             view["filler_side"] = str(form.get("filler_side")).strip()
         if form.get("filler") is not None and str(form.get("filler")).strip() != "":
             view["filler"] = str(form.get("filler")).strip()
-        for key in ("job", "client", "job_no", "rev", "finish_fronts", "finish_box", "finish_counter",
-                    "item_id", "item_name", "_owned"):
+        for key in ("job", "client", "job_no", "rev", "line", "address", "site_contact", "site_phone",
+                    "finish_fronts", "finish_box", "finish_counter", "item_id", "item_name", "_owned"):
             if form.get(key) is not None:
                 view[key] = str(form.get(key)).strip()
         for key in ("counter", "splash_left", "splash_right"):
@@ -742,6 +755,7 @@ RUN_CSS = """
   .jobline { display: flex; flex-wrap: wrap; gap: .5rem 1rem; margin: .5rem 0 .3rem; }
   .jobline label { display: flex; flex-direction: column; font-size: .72rem; opacity: .9; margin: 0; flex: 1 1 12rem; }
   .jobline label.sm { flex: 0 0 6rem; }
+  .jobline label.wide { flex: 2 1 22rem; }
   .jobline input { padding: .3rem .5rem; font-size: .9rem; }
   .cutlive summary { cursor: pointer; display: flex; gap: .8rem; align-items: baseline; list-style: none; }
   #cutlist { max-height: 22rem; overflow: auto; margin-top: .4rem; }
@@ -1335,6 +1349,7 @@ def _run_fields(view: dict) -> str:
 <label>Client<input type="text" name="client" id="client" value="{html.escape(view.get("client", ""))}" placeholder="Client name"{_own(view)}></label>
 <label class="sm">Job no.<input type="text" name="job_no" id="job_no" value="{html.escape(view.get("job_no", ""))}"{_own(view)}></label>
 <label class="sm">Rev<input type="text" name="rev" id="rev" value="{html.escape(view.get("rev", "A"))}"{_own(view)}></label>
+{jobheader.form_fields_html(view, _own(view))}
 <label>Item<input type="text" name="item_name" id="item_name" value="{html.escape(view.get("item_name", ""))}" placeholder="Kitchen run"></label>
 </section>
 <p class="lead">Each row builds left to right. The + adds a cabinet on the right end of that row.
@@ -1609,6 +1624,7 @@ def shelf_view(form: dict | None) -> dict:
     return dict(
         job=g("job"), client=g("client"), job_no=g("job_no"), rev=g("rev", "A"), location=g("location"),
         item_id=g("item_id"), item_name=g("item_name"), _owned=g("_owned"),
+        line=g("line"), address=g("address"), site_contact=g("site_contact"), site_phone=g("site_phone"),
         length=g("length"), depth=g("depth"), thick=g("thick", "0.75"), core=g("core", "Birch plywood"),
         lam_top=bool(form.get("lam_top")), lam_bottom=bool(form.get("lam_bottom")),
         lam_color=g("lam_color"), lam_grade=g("lam_grade", "Post Form Grade"), edges={e for e in "FBLR" if form.get(f"eb_{e}")},
@@ -1688,6 +1704,7 @@ def _shelf_form(view: dict, error: str = "") -> str:
 <label>Client<input type="text" name="client" value="{h(view['client'])}" placeholder="Client name"{_own(view)}></label>
 <label class="sm">Job no.<input type="text" name="job_no" value="{h(view['job_no'])}"{_own(view)}></label>
 <label class="sm">Rev<input type="text" name="rev" value="{h(view['rev'])}"{_own(view)}></label>
+{jobheader.form_fields_html(view, _own(view))}
 <label>Location<input type="text" name="location" value="{h(view['location'])}" placeholder="Area A, break area"></label>
 <label>Item<input type="text" name="item_name" value="{h(view['item_name'])}" placeholder="Shelf"></label>
 </section>
@@ -2074,7 +2091,7 @@ def _make_handler(out_dir: Path, host: str = "127.0.0.1", port: int = 8777):
                     from .web_ss import ss_form
                     view = ss_view(data if data else None)
                     page = lambda v: ss_form(v, run_css=RUN_CSS, pills=_pills, own=_own)
-                _open_view(view, cur, item)
+                _open_view(view, cur, item, {"/run": "run", "/shelf": "shelf", "/ss": "ss"}[path])
                 self._item = item["id"] if item else ""
                 self._page(page(view))
                 return
@@ -2130,6 +2147,12 @@ def _make_handler(out_dir: Path, host: str = "127.0.0.1", port: int = 8777):
                     js.update_identity(cur["job_no"], form.get("client", ""), form.get("project", ""))
                     self._redirect("/job?msg=Job+updated.+Re-save+items+and+re-generate+drawings+to+carry+it+onto+them.")
                     return
+                if path == "/job/header":
+                    js.update_header(cur["job_no"], form.get("address", ""), form.get("site_contact", ""),
+                                     form.get("site_phone", ""),
+                                     {t: form.get(f"line_{t}", "") for t in js.LINE_TOOLS})
+                    self._redirect("/job?msg=Header+saved.+Re-generate+drawings+to+carry+it+onto+them.")
+                    return
                 if path == "/job/revision":
                     rev = js.new_revision(cur["job_no"])
                     js.set_current(cur["job_no"], rev)
@@ -2154,7 +2177,7 @@ def _make_handler(out_dir: Path, host: str = "127.0.0.1", port: int = 8777):
             if path.startswith("/job"):
                 self._job_post(path, form)
                 return
-            js.stamp(form, js.current())          # the open job owns Job No., Client, Project, Rev
+            js.stamp(form, js.current(), _tool_for(path))   # the open job owns Job No., Client, Project, Rev, address, contact
             self._item = form.get("item_id", "")
             if path == "/run":
                 self._page(_handle_run(form, out_dir))
@@ -2240,7 +2263,7 @@ def _make_handler(out_dir: Path, host: str = "127.0.0.1", port: int = 8777):
                 self._page(_form_html(form) + '<p class="warn">Toe kick height is 4 inches '
                            "at most. The finished height stays 33-1/2 inches.</p>")
                 return
-            result = generate(p, out_dir, with_omacad=True)
+            result = generate(p, out_dir, with_omacad=True, header=jobheader.from_job(js.current(), "run"))
             warnings = [str(u) for u in result["uncuttable"]]
             warnings += list(result.get("warnings", []))
             warnings += list(getattr(result["layout"], "assumptions", []))
