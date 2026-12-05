@@ -303,6 +303,63 @@ def cmd_shelf(args: argparse.Namespace) -> int:
     return 0
 
 
+
+def cmd_ssquote(args: argparse.Namespace) -> int:
+    """One-page solid-surface quote (PDF) plus the paste-ready text."""
+    import json
+    from .ssquote import SSError, SSQuote, Top, form_to_quote, job_260709
+    from .ss_sheet import write_quote
+
+    def parse_top(spec: str) -> Top:
+        d: dict = {}
+        for part in spec.split(","):
+            if "=" not in part:
+                raise SSError(f"Top field {part!r} needs a name=value (e.g. length=102).")
+            k, _, v = part.partition("=")
+            d[k.strip()] = v.strip()
+        return Top(
+            label=d.get("label") or "Top",
+            qty=int(d.get("qty") or 1),
+            length=d.get("length") or 0,
+            depth=d.get("depth") or 25,
+            thick=d.get("thick") or 1.5,
+            splash_h=d.get("splash_h") or 4,
+            splash=d.get("splash") or "B",
+            ends=d.get("ends") or "",
+            sink=d.get("sink") or "none",
+            sink_by=d.get("sink_by") or "sink by others",
+            sink_pos=d.get("sink_pos") or "location TBD, cutout per sink template",
+            finish=d.get("finish") or "",
+        )
+
+    try:
+        if args.job260709:
+            q = job_260709()
+        elif args.spec:
+            q = SSQuote.from_dict(json.loads(Path(args.spec).read_text(encoding="utf-8")))
+        elif args.top:
+            q = SSQuote(tops=[parse_top(t) for t in args.top],
+                        job=args.job or "", job_no=args.job_no or "",
+                        client=args.client or "", rev=args.rev or "A").checked()
+        else:
+            raise SSError("Give --top label=A,length=102,... (repeatable), or --spec, or --job-260709.")
+        if args.job:
+            q.job = args.job
+        if args.job_no:
+            q.job_no = args.job_no
+        if args.client:
+            q.client = args.client
+        if args.rev:
+            q.rev = args.rev
+        files = write_quote(q, Path(args.out), args.stem, png=True)
+    except (SSError, TypeError, OSError, RuntimeError, json.JSONDecodeError) as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    print(f"  {files['pdf']}")
+    print(f"  {files.get('png', '')}")
+    print(f"  {files['text']}")
+    return 0
+
 def cmd_render(args: argparse.Namespace) -> int:
     from .client_sheet import load_job
     from .kitchen import KitchenError
@@ -440,6 +497,20 @@ def build_parser() -> argparse.ArgumentParser:
     jb.add_argument("--project", default="", help="blank = the job= line in the CSV")
     jb.add_argument("-q", default="", help="filter the list")
     jb.set_defaults(func=cmd_jobs)
+
+    sq = sub.add_parser("ssquote", help="one-page solid-surface quote (PDF) and paste-ready text for SSI")
+    sq.add_argument("--top", action="append", default=[],
+                    help="one top: label=Top A,length=102,depth=25,thick=1.5,ends=LR,splash=B,splash_h=4,sink=undermount,sink_by='sink by plumber'")
+    sq.add_argument("--spec", default=None, help="JSON of a saved quote (the .json next to the PDF)")
+    sq.add_argument("--job-260709", dest="job260709", action="store_true",
+                    help="the two 260709 tops (Top A 102, Top B 98)")
+    sq.add_argument("--job", default="")
+    sq.add_argument("--job-no", dest="job_no", default="")
+    sq.add_argument("--client", default="")
+    sq.add_argument("--rev", default="")
+    sq.add_argument("--out", default="out/ss")
+    sq.add_argument("--stem", default=None)
+    sq.set_defaults(func=cmd_ssquote)
 
     sf = sub.add_parser("shelf", help="one-page Shelf 2D drawing and parts list for a stand-alone shelf")
     sf.add_argument("--length", type=float, default=None, help="inches (required unless --spec has it)")

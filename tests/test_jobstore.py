@@ -139,9 +139,11 @@ def web(root, tmp_path):
 def test_root_goes_to_jobs_and_every_page_has_the_menu(web):
     status, headers, _ = web("/")
     assert status == 303 and headers["Location"] == "/jobs"
-    for path in ("/jobs", "/run", "/shelf", "/single"):
+    for path in ("/jobs", "/run", "/shelf", "/ss", "/single"):
         page = web(path)[2]
         assert 'class="mn"' in page and 'href="/jobs"' in page and "Kitchen run" in page and "Shelf" in page
+        if path != "/single":
+            assert "Countertop" in page
     assert "No job open" in web("/run")[2]
 
 

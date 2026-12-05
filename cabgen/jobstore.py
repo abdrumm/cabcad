@@ -26,7 +26,7 @@ import shutil
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-TOOLS = {"run": "Kitchen run", "shelf": "Shelf"}
+TOOLS = {"run": "Kitchen run", "ss": "Solid surface quote", "shelf": "Shelf"}
 IDENTITY_KEYS = ("job_no", "client", "job", "rev", "_owned")      # the form fields the open job owns
 _NO = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,23}")
 

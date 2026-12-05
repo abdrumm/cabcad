@@ -2025,17 +2025,24 @@ def _make_handler(out_dir: Path, host: str = "127.0.0.1", port: int = 8777):
                 js.set_current(None)
                 self._redirect("/jobs")
                 return
-            if path in ("/run", "/shelf"):
+            if path in ("/run", "/shelf", "/ss"):
                 cur = js.current()
                 item = next((i for i in (cur or {}).get("items", []) if i["id"] == arg("item")), None)
                 data = (item or {}).get("data")
                 if path == "/run":
                     view = group_view(data if data else None)
-                else:
+                    page = _run_page
+                elif path == "/shelf":
                     view = shelf_view(data if data else None)
+                    page = _shelf_form
+                else:
+                    from .ssquote import ss_view
+                    from .web_ss import ss_form
+                    view = ss_view(data if data else None)
+                    page = lambda v: ss_form(v, run_css=RUN_CSS, pills=_pills, own=_own)
                 _open_view(view, cur, item)
                 self._item = item["id"] if item else ""
-                self._page(_run_page(view) if path == "/run" else _shelf_form(view))
+                self._page(page(view))
                 return
             if path == "/single":
                 self._page(_form_html(defaults()))
@@ -2146,6 +2153,15 @@ def _make_handler(out_dir: Path, host: str = "127.0.0.1", port: int = 8777):
                 return
             if path in ("/shelf-2d", "/shelf-parts"):
                 body, ctype, page = _handle_shelf(form, out_dir, "2d" if path == "/shelf-2d" else "parts")
+                if body is None:
+                    self._page(page)
+                else:
+                    self._send(body, ctype)
+                return
+            if path in ("/ss-2d", "/ss-text"):
+                from .web_ss import handle_ss
+                body, ctype, page = handle_ss(form, out_dir, "2d" if path == "/ss-2d" else "text",
+                                              run_css=RUN_CSS, pills=_pills, own=_own)
                 if body is None:
                     self._page(page)
                 else:

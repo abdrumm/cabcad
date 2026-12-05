@@ -9,7 +9,7 @@ from . import jobstore as js
 
 h = html.escape
 
-TOOL_PATH = {"run": "/run", "shelf": "/shelf"}
+TOOL_PATH = {"run": "/run", "ss": "/ss", "shelf": "/shelf"}
 
 MENU_CSS = """<style>
   .mn { position: sticky; top: 0; z-index: 60; display: flex; align-items: center; gap: .15rem .9rem; flex-wrap: wrap;
@@ -94,6 +94,8 @@ document.addEventListener('DOMContentLoaded', function () {
 def _tool_of(path: str) -> str:
     if path.startswith("/shelf"):
         return "shelf"
+    if path.startswith("/ss"):
+        return "ss"
     return "run" if path in ("/", "/run") else ""
 
 
@@ -127,7 +129,7 @@ def menu_html(cur: dict | None, path: str, item_id: str = "") -> str:
             f'<a href="/jobs?new=1" title="New job">+ New</a>'
             f'{label}<span class="sp"></span>'
             f'<a href="{tool_href("run")}" class="{on(tool == "run").strip()}">Kitchen run</a>'
-            f'<a href="{tool_href("run", "#counter-box")}" title="The countertop is set in the kitchen run">Countertop</a>'
+            f'<a href="{tool_href("ss")}" class="{on(tool == "ss").strip()}" title="Solid surface quote for Solid Surface Inc.">Countertop</a>'
             f'<a href="{tool_href("shelf")}" class="{on(tool == "shelf").strip()}">Shelf</a>'
             f'{pick}<span id="mn-status"></span><button type="button" id="mn-save" title="Save this item into the open job (Ctrl+S)">Save</button>'
             f'</nav>{MENU_JS}')
@@ -191,7 +193,7 @@ def job_page(cur: dict, revs: list[str], msg: str = "", error: str = "") -> str:
 <p class="note">Match QuickBase exactly. These three and the revision letter go on every title block of this job.</p>
 <h2>Items in this job (revision {h(cur['rev'])})</h2>
 <table class="jl"><thead><tr><th>Tool</th><th>Item</th><th>Saved</th></tr></thead><tbody>{items}</tbody></table>{notes}
-<p><a class="btn" href="/run?new=1">+ Kitchen run</a> <a class="btn" href="/shelf?new=1">+ Shelf</a></p>
+<p><a class="btn" href="/run?new=1">+ Kitchen run</a> <a class="btn" href="/ss?new=1">+ Solid surface quote</a> <a class="btn" href="/shelf?new=1">+ Shelf</a></p>
 <h2>Revisions</h2>
 <p>{rev_links}</p>
 <form method="post" action="/job/revision"><button type="submit" title="Copies this job into the next revision letter. The old revision stays as it is.">New revision</button>
