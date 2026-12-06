@@ -2,7 +2,7 @@
 import re
 from pathlib import Path
 
-from cabgen.client_sheet import BLOCK_H, BLOCK_W, PAGE_H, PAGE_W, SCHED_W, load_job, render, render_pages
+from cabgen.client_sheet import BLOCK_H, BLOCK_W, MINI_H, MINI_W, PAGE_H, PAGE_W, load_job, render, render_pages
 from cabgen.draw import shop_drawing
 from cabgen.front_view import render_front
 from cabgen.params import Params
@@ -27,7 +27,7 @@ def _block(svg: str):
     hits = []
     for x, y, w, h in rects:
         x, y, w, h = map(float, (x, y, w, h))
-        if x > 12 and 2.4 <= w <= 4.2 and 1.2 <= h <= 3.5 and y > 7.0:
+        if x > 12 and 2.4 <= w <= 4.2 and (1.2 <= h <= 3.5 or abs(h - MINI_H) < 0.05) and y > 7.0:
             hits.append((x, y, w, h))
     return hits
 
@@ -41,16 +41,15 @@ def test_client_pages_use_a_short_bottom_right_block():
         block = _block(text)
         assert block, i
         _x, y, _w, h = block[0]
-        assert abs(h - BLOCK_H) < 0.05
-        assert abs(_w - BLOCK_W) < 0.05
-        # The block is as small as 8 pt type allows, not a fixed fraction of the old rail.
+        # page 1 carries the full block; every later page only the minimal header
+        assert abs(h - (BLOCK_H if i == 1 else MINI_H)) < 0.05, i
+        assert abs(_w - BLOCK_W) < 0.05 and abs(_w - MINI_W) < 0.05
         assert BLOCK_W * BLOCK_H < 12.0
         assert y + h > PAGE_H - 0.6
-        title = [t for t in _texts(text) if "Sample Kitchen" in t[3]]
-        assert title, i
-        ty = float(title[0][1])
-        assert ty > 6.5, (i, ty)
-        assert float(title[0][2]) <= 0.16
+        if i == 1:
+            title = [t for t in _texts(text) if "Sample Kitchen" in t[3]]
+            assert title, i
+            assert float(title[0][1]) > 6.5 and float(title[0][2]) <= 0.16
         for tx, yy, _size, body in _texts(text):
             assert float(tx) < PAGE_W - 0.02, (i, body)
             assert 0 < float(yy) < PAGE_H - 0.02, (i, body)
@@ -58,15 +57,12 @@ def test_client_pages_use_a_short_bottom_right_block():
 
 def test_cabinets_table_sits_left_of_the_block():
     job = load_job(ROOT / "jobs" / "sample-kitchen.csv", "Sample Kitchen")
-    text = render(job, date="November 11, 2026").to_string()
+    text = render_pages(job, date="November 11, 2026")[1].to_string()      # the details page
     block = _block(text)[0]
     heads = [t for t in _texts(text) if t[3] == "CABINETS"]
     assert len(heads) == 1
     hx, hy = float(heads[0][0]), float(heads[0][1])
-    assert hy > 7.2
-    assert hx + 0.2 < block[0]
-    assert abs((block[0] - SCHED_W) - hx) < 0.4
-    assert "NOTES" not in text
+    assert hx + 0.2 < block[0] and hy < block[1]
 
 
 def test_a_long_job_name_stays_on_one_line():

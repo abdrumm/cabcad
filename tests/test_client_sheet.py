@@ -11,14 +11,16 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_sample_page_has_every_view_and_the_schedule():
     job = load_job(ROOT / "jobs" / "sample-kitchen.csv")
     text = render(job, date="October 23, 2026").to_string()
-    for words in ("FRONT ELEVATION", "PLAN (TOP VIEW)", "END VIEW", "3D VIEW", "CABINETS",
-                  "Sample Kitchen", "October 23, 2026", "6 (3 base, 3 upper)",
-                  "bases 75"):
+    for words in ("FRONT ELEVATION", "END VIEW", "Sample Kitchen", "October 23, 2026",
+                  "6 (3 base, 3 upper)", "bases 75"):
         assert words in text, words
-    assert "NOTES" not in text
-    assert "scale approx" not in text and ">scale " not in text
     for tag in ("B1", "B2", "B3", "U1", "U2", "U3"):
         assert f">{tag}<" in text
+    for moved in ("PLAN (TOP VIEW)", "3D VIEW", "CABINETS"):      # page 2 now
+        assert moved not in text, moved
+    page2 = render_pages(job, date="October 23, 2026")[1].to_string()
+    for words in ("PLAN (TOP VIEW)", "3D VIEW", "CABINETS", "HARDWARE", "SHEETS"):
+        assert words in page2, words
     assert 'width="17.0in" height="11.0in"' in text
     assert ft_in(84) == "84\" (7'-0\")" and ft_in(10) == '10"'
 
@@ -34,7 +36,7 @@ def test_form_button_returns_a_pdf_and_shows_the_filler(tmp_path: Path):
     assert (tmp_path / "client-sheet.pdf").is_file()
     svg = (tmp_path / "client-sheet.svg").read_text(encoding="utf-8")
     assert ">F<" in svg and "Cabinet group" not in svg
-    assert "Filler, right end of the bases" in svg
+    assert "Filler, right end of the bases" in (tmp_path / "client-sheet-p2.svg").read_text(encoding="utf-8")
     bad, page = _handle_client_sheet({"bw1": "8"}, tmp_path)
     assert bad is None and "under 12" in page
 
@@ -66,18 +68,20 @@ def test_countertop_2d_is_the_same_sheet_alone(tmp_path: Path):
 def test_one_detail_page_per_style_about_one_cabinet_only():
     job = load_job(ROOT / "jobs" / "sample-kitchen.csv")
     groups = style_groups(job)
-    assert [s for s, _ in groups] == ["base_3drawers", "base_1drawer_2doors", "upper_2doors"]
-    assert [[job.codes[c.name] for c in cabs] for _s, cabs in groups] == [["B1", "B3"], ["B2"], ["U1", "U2", "U3"]]
+    # one page per distinct drawing: the same style at another width is its own page
+    assert [s for s, _ in groups] == ["base_3drawers", "base_1drawer_2doors", "base_3drawers",
+                                      "upper_2doors", "upper_2doors", "upper_2doors"]
+    assert [[job.codes[c.name] for c in cabs] for _s, cabs in groups] == [["B1"], ["B2"], ["B3"], ["U1"], ["U2"], ["U3"]]
     pages = render_pages(job, date="October 23, 2026")
-    assert len(pages) == 5                      # overview, countertop, 3 styles
-    assert "Countertop 2D" in pages[1].to_string() and "FRONT ELEVATION" not in pages[1].to_string()
-    three = pages[2].to_string()
+    assert "DETAILS" in pages[1].to_string() and "FRONT ELEVATION" not in pages[1].to_string()
+    assert "Countertop 2D" in pages[2].to_string() and "FRONT ELEVATION" not in pages[2].to_string()
+    three = pages[3].to_string()
     assert "BASE, 3 DRAWERS" in three and "W = 27&quot;" in three
     for gone in ("WHAT IT IS", "THIS STYLE", "drawn on this page",
                  "adjustable shelf behind", "Other widths of this style"):
         assert gone not in three
     assert ">B2<" not in three and ">U1<" not in three   # nothing from the neighbours
-    assert ">SHEET<" in three and ">3 of 5<" in three
+    assert f"PAGE 4 of {len(pages)}" in three
     assert "Carpenter 2D" in pages[0].to_string()
     counter_pages = [p for p in pages if "Countertop 2D" in p.to_string() and "FRONT VIEW" in p.to_string()]
     assert len(counter_pages) == 1

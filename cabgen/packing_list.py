@@ -48,9 +48,9 @@ def render_packing(job: Job, date: str | None = None) -> Svg:
              weight="bold", fill=ink)
     svg.text(PAGE_W - M, M + 0.2, date, size=size, anchor="end", fill=soft)
     y = M + 0.5
-    if sm.banner_text():
-        sm.banner(svg, PAGE_W, M, y)
-        y += sm.BANNER_RESERVE
+    if sm.banner_text():                    # one plain line, not a banner (Brook, Dec 6)
+        svg.text(M, y, "NO DRILL - pulls ship loose", size=typ.TITLE, weight="bold", fill=sm.RED)
+        y += 0.4
     hv = jh.from_settings(job.settings, job.name)
     rows = jh.rows(**hv)
     half = (PAGE_W - 2 * M) / 2
@@ -70,6 +70,7 @@ def render_packing(job: Job, date: str | None = None) -> Svg:
     if delivery:
         svg.text(M, y, delivery.upper(), size=typ.TITLE, weight="bold", fill=ink)
         y += 0.3
+    y_cab = y
     svg.text(M, y, "CABINETS", size=size, weight="bold", fill=ink)
     y += 0.2
     heads = (("Tag", 0.0), ("Style", 0.5), ("W", 4.6), ("H", 5.3), ("D", 6.0), ("Ends", 6.7))
@@ -79,7 +80,7 @@ def render_packing(job: Job, date: str | None = None) -> Svg:
     for c in sorted(job.cabs, key=lambda c: (c.run != "upper", c.x)):
         p = c.params
         label = STYLE_PRESETS[p.style]["label"].replace(" (no countertop)", "").replace(" — ", ", ")
-        ends = ", ".join(f"FIN END {side}" for side, v in (("L", p.left_side), ("R", p.right_side))
+        ends = ", ".join(f"F.E. {side}" for side, v in (("L", p.left_side), ("R", p.right_side))
                          if v != "wall")
         cells = (job.codes[c.name], label, fmt_in(p.width), fmt_in(p.height), fmt_in(p.depth + 0.75), ends)
         for (_t, dx), text in zip(heads, cells):
@@ -93,6 +94,19 @@ def render_packing(job: Job, date: str | None = None) -> Svg:
         svg.text(M + 4.6, y, fmt_in(uf["gap"]), size=size, fill=ink)
         svg.text(M + 5.3, y, fmt_in(uf["h"]), size=size, fill=ink)
         y += 0.17
+    try:
+        from . import nest_pages as npg
+        groups, kerf = npg.job_nest(job)
+    except Exception:       # a job that cannot nest still gets its packing list
+        groups, kerf = {}, 0.0
+    if groups:
+        npg.sheets_block(svg, groups, kerf, PAGE_W - M - 2.7, y_cab + 0.1, 2.7)
+    from .edgeband import banding_block, banding_totals
+    try:
+        totals = banding_totals(job)
+    except Exception:
+        totals = []
+    banding_block(svg, totals, M, y + 0.3, size, ink, soft)
     return svg
 
 

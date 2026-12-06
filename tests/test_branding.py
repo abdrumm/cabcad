@@ -24,10 +24,15 @@ def test_every_client_page_has_the_logo_and_the_title_block(tmp_path):
     for i, page in enumerate(pages, start=1):
         text = page.to_string()
         assert LOGO_VIEWBOX in text, i
-        for words in ("Coppinger Exhibits", "9955 Westpoint Dr, Suite 150",
-                      "Indianapolis, IN 46256", "(317) 913-1400", "Jane Smith", ">26-114<", ">JOB #<",
-                      ">B<", f">{i} of {len(pages)}<", "October 30, 2026", br.NAVY):
-            assert words in text, (i, words)
+        if i == 1:          # the full title block is on page 1 only
+            for words in ("Coppinger Exhibits", "9955 Westpoint Dr, Suite 150",
+                          "Indianapolis, IN 46256", "(317) 913-1400", "Jane Smith", ">26-114<", ">JOB #<",
+                          ">B<", f">{i} of {len(pages)}<", "October 30, 2026", br.NAVY):
+                assert words in text, (i, words)
+        else:               # later pages: job #, page, version only
+            for words in ("JOB # 26-114", f"PAGE {i} of {len(pages)}", br.NAVY):
+                assert words in text, (i, words)
+            assert "9955 Westpoint Dr" not in text and "Jane Smith" not in text, i
 
 
 def test_render_png_has_the_corner_mark(tmp_path):

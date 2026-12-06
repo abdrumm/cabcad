@@ -26,9 +26,12 @@ import math
 from . import type as typ
 
 LOOSE_BANNER = "DO NOT DRILL FOR PULLS - PULLS SHIP LOOSE"
-BANNER_PT = 24
+BANNER_PT = 24                            # the packing list's banner
 BANNER_H = 0.62
-BANNER_RESERVE = BANNER_H + 0.30          # room taken from the top of every page
+BANNER_RESERVE = BANNER_H + 0.30          # room taken from the top of a page that carries it
+SMALL_PT = 12                             # the carpenter drawings' banner: small, top right (Brook, Dec 6)
+SMALL_H = 0.3
+SMALL_RESERVE = 0.2
 CALLOUT_PT = 11
 RED = "#c4161c"
 
@@ -44,7 +47,8 @@ def banner_text() -> str:
 
 
 def top_reserve() -> float:
-    return BANNER_RESERVE if banner_text() else 0.0
+    """The carpenter drawings carry no banner (Brook, Dec 6): the NO DRILL note sits on each front."""
+    return 0.0
 
 
 def doc_version() -> int | None:
@@ -101,8 +105,22 @@ def parse_callouts(settings: dict) -> list[dict]:
 
 
 # --------------------------------------------------------------------------- drawing
+def small_banner(svg, page_w: float, margin: float) -> None:
+    """Small red boxed warning in the top right corner of a drawing sheet."""
+    text = banner_text()
+    if not text:
+        return
+    size = typ.inch(SMALL_PT)
+    w = len(text) * size * 0.66 + 0.3
+    x = page_w - margin - 0.1 - w
+    y = margin / 2 + 0.08
+    svg.rect(x, y, w, SMALL_H, fill="#ffffff", stroke=RED, sw=0.022)
+    svg.text(x + w / 2, y + SMALL_H / 2 + size * 0.35, text, size=size, anchor="middle",
+             weight="bold", fill=RED)
+
+
 def banner(svg, page_w: float, margin: float, y: float | None = None) -> None:
-    """Large red boxed warning across the top of the sheet."""
+    """Large red boxed warning across the top of the sheet (the packing list)."""
     text = banner_text()
     if not text:
         return

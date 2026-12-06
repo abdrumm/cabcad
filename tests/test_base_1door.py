@@ -194,7 +194,7 @@ def test_client_sheet_shows_the_handle_side(tmp_path: Path):
     styles = [s for s, _ in style_groups(job)]
     assert styles == ["base_1door"]
     pages = render_pages(job, date="November 5, 2026")
-    text = {s: pages[i].to_string() for i, s in enumerate(["overview", "counter"] + styles)}
+    text = {s: pages[i].to_string() for i, s in enumerate(["overview", "details", "counter"] + styles)}
     one = text["base_1door"]
     assert "BASE, 1 DOOR" in one
     assert "handle on the left" not in one and "WHAT IT IS" not in one

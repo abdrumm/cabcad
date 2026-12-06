@@ -151,6 +151,19 @@ def shelf_hardware(model: str, finish: str, brackets: int) -> list[dict]:
 
 
 # --------------------------------------------------------------------------- kitchen
+def toe_strip_item(cabs, settings: dict | None) -> list[dict]:
+    """The loose toe kick strip, standard on every job with bases (Brook, Dec 6)."""
+    from .kitchen import TOE_STRIP_L, TOE_STRIP_W, toe_strip_count
+    from .units import fmt_in
+    n = toe_strip_count(list(cabs or []), settings)
+    if not n:
+        return []
+    return [dict(qty=n, unit="ea", mfr="shop stock", model="toe kick strip, loose",
+                 desc=f'1/4" melamine, {fmt_in(TOE_STRIP_L)} L x {fmt_in(TOE_STRIP_W)} H, laminated black; '
+                      "cut to length on site - SEND LOOSE", finish="black", status="", link="",
+                 note="SEND LOOSE")]
+
+
 def loose_items(settings: dict | None) -> list[dict]:
     """HARDWARE lines for items sent loose, from the job's `# loose=qty|description|finish;...` line.
     Example: `# loose=1|Toe kick cover, 4" x 96"|black`."""
@@ -191,7 +204,7 @@ def kitchen_hardware(cabs, settings: dict | None = None) -> list[dict]:
         elif getattr(p, "pulls_loose", False):
             pulls += d + real_dr
             loose_pulls += d + real_dr
-    extra = loose_items(settings)
+    extra = toe_strip_item(cabs, settings) + loose_items(settings) if settings is not None else []
     if not (doors or drawers or pulls or extra):
         return []
     from . import shop_profile as sp
@@ -208,7 +221,10 @@ def kitchen_hardware(cabs, settings: dict | None = None) -> list[dict]:
             note = f"{loose_pulls} of {pulls} sent loose, no pull holes; {pulls} front(s)"
         line = sp.hw_line("pull", pulls, note)
         if loose_pulls == pulls:
-            line["desc"] += " - SEND LOOSE, NOT DRILLED"
+            line["desc"] = 'Pull, 4" CC - SEND LOOSE, NOT DRILLED; verify stock qty'
+            line["model"] = 'pulls, 4" CC, ship loose, verify stock qty'
+            line["status"] = ""
+            line["finish"] = ""
         lines.append(line)
     if drawers:
         lines.append(sp.hw_line("slide", drawers, f"{drawers} drawer box(es)"))

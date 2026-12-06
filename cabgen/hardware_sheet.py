@@ -38,8 +38,10 @@ def _model_text(ln: dict) -> tuple[str, bool]:
     return m, ln.get("status") in ("TBD", "VERIFY")
 
 
-def _columns(w: float, wide: bool):
-    """[(key, x offset, width)] across the table width."""
+def _columns(w: float, wide: bool, compact: bool = False):
+    """[(key, x offset, width)] across the table width. Compact: qty, maker, model only."""
+    if compact:
+        return [("qty", 0.0, 0.5), ("mfr", 0.5, 1.0), ("model", 1.5, max(1.2, w - 1.5))]
     if wide:
         q, mf, md, fn = 0.5, 0.95, 1.3, 1.05
         ds = w - q - mf - md - fn
@@ -58,11 +60,12 @@ def _cells(ln: dict) -> dict:
 
 
 def hardware_table(svg: Svg, lines: list[dict], x: float, y: float, w: float,
-                   max_h: float | None = None, title: str = "HARDWARE") -> float:
-    """Draw the table with its top-left at (x, y). Returns the y of its bottom edge."""
+                   max_h: float | None = None, title: str = "HARDWARE", compact: bool = False) -> float:
+    """Draw the table with its top-left at (x, y). Returns the y of its bottom edge.
+    compact (the carpenter page): qty, maker, model; no description or finish; fine print."""
     wide = w >= 5.0
-    cols = _columns(w, wide)
-    sizes = (typ.MIN_TEXT,)
+    cols = _columns(w, wide, compact)
+    sizes = (typ.MIN_TEXT_FINE,) if compact else (typ.MIN_TEXT,)
     chosen = sizes[-1]
     rows = None
     for size in sizes:
@@ -70,11 +73,11 @@ def hardware_table(svg: Svg, lines: list[dict], x: float, y: float, w: float,
         total = 0.34
         for ln in lines:
             cells = _cells(ln)
-            if not wide:
+            if not wide and not compact:
                 cells["model"] = f"{ln['mfr']} {cells['model']}"
             wr = {k: wrap(cells[k], wd - 0.06, size) for k, _x, wd in cols}
             n = max(len(v) for v in wr.values())
-            h = n * size * 1.28 + 0.07
+            h = n * size * 1.28 + (0.05 if compact else 0.07)
             rows.append((cells, wr, h))
             total += h
         chosen = size

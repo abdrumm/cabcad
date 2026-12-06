@@ -209,10 +209,18 @@ def pal() -> dict:
 
 
 @contextlib.contextmanager
-def palette_for(job):
-    """Draw with the job's finish colours inside this block."""
+def palette_for(job, lines_only: bool = False):
+    """Draw with the job's finish colours inside this block. `lines_only` (the carpenter set) draws
+    doors and drawer fronts as plain line work, white, whatever their finish (Brook, Dec 6)."""
     from .finishes import palette_of
-    token = _PALETTE.set(palette_of(getattr(job, "settings", None) or {}))
+    pal_ = palette_of(getattr(job, "settings", None) or {})
+    if lines_only:
+        pal_ = dict(pal_)
+        pal_["front"] = "#ffffff"
+        col = pal_["case"].lstrip("#")
+        if 0.299 * int(col[0:2], 16) + 0.587 * int(col[2:4], 16) + 0.114 * int(col[4:6], 16) < 190:
+            pal_["case"] = CASE
+    token = _PALETTE.set(pal_)
     try:
         with sm.marks_for(job):
             yield pal()
@@ -310,21 +318,115 @@ def elevation_scale_words(job: Job, bw: float, bh: float) -> str:
     return words
 
 
-def front_elevation(svg: Svg, job: Job, box) -> None:
+def fe_marks(job: Job) -> list[dict]:
+    """Finished ends: an end panel that is not against a wall or a neighbour. (cab, side, x, z) with
+    z the middle of the part of the end that shows (an end under a shorter neighbour shows less)."""
+    out = []
+    for c in job.cabs:
+        if getattr(c, "existing", False):
+            continue
+        p = c.params
+        for side in ("left", "right"):
+            if getattr(p, f"{side}_side", "wall") == "wall":
+                continue
+            edge = c.x if side == "left" else c.x + p.width
+            lo, hi = c.z, c.z + p.height
+            segs = [(lo, hi)]
+            for o in job.cabs:
+                if o is c:
+                    continue
+                ox = o.x + (o.params.width if side == "left" else 0.0)
+                if abs(ox - edge) > 0.6:
+                    continue
+                a, b = max(o.z, lo), min(o.z + o.params.height, hi)
+                if b <= a:
+                    continue
+                nxt = []
+                for s0, s1 in segs:
+                    if b <= s0 or a >= s1:
+                        nxt.append((s0, s1))
+                        continue
+                    if a > s0:
+                        nxt.append((s0, a))
+                    if b < s1:
+                        nxt.append((b, s1))
+                segs = nxt
+            segs = [g for g in segs if g[1] - g[0] >= 3.0]
+            if not segs:
+                continue
+            a, b = max(segs, key=lambda g: g[1] - g[0])
+            out.append({"cab": c, "side": side, "x": edge, "z": (a + b) / 2})
+    return out
+
+
+def draw_fe(svg: Svg, marks: list[dict], X, Z, dx: float = 0.07) -> None:
+    """Plain F.E. text beside each finished end. No arrow, no leader (Brook, Dec 6)."""
+    for m in marks:
+        left = m["side"] == "left"
+        svg.text(X(m["x"]) + (-dx if left else dx), Z(m["z"]) + 0.04, m.get("text", "F.E."), size=0.13,
+                 anchor="end" if left else "start", weight="bold", fill=INK)
+
+
+def _snap_scale(s: float) -> tuple[float, str]:
+    """A standard scale just under s when one is within 8%, else s itself, named approximately."""
+    s = min(s, SCALES[0][0])
+    for std, words in SCALES:
+        if std <= s + 1e-9 and std >= s * 0.985:     # only when it costs nothing: maximize the drawing
+            return std, words
+    return s, f"approx. 1:{round(1 / s)}"
+
+
+def elev_plan(job: Job, box, avoid=None) -> dict:
+    """Scale and origin for the front elevation, as large as fits. `avoid` is a rectangle (the title
+    block) the drawing must stay clear of: beside it or above it, whichever gives the bigger drawing."""
+    bx, by, bw, bh = box
+    spans = [s for s in (job.run_span("base"), job.run_span("upper")) if s]
+    x0 = min(s[0] for s in spans)
+    x1 = max(s[1] for s in spans)
+    top = max(c.z + c.params.height for c in job.cabs)
+    fes = fe_marks(job)
+    left_fe = any(f["side"] == "left" and abs(f["x"] - x0) < 0.6 for f in fes)
+    right_fe = any(f["side"] == "right" and abs(f["x"] - x1) < 0.6 for f in fes)
+    lpad = 1.05 if any(c["anchor"] == "left" and c["page"] in ("", "front")
+                       for c in sm.parse_callouts(job.settings or {})) else 0.0
+    L = 0.5 + lpad
+    R = 1.0 + (0.45 if right_fe else 0.0)
+    T = 1.15 if job.uppers else 0.6
+    B = 1.05 if job.bases else 0.35
+    wd = x1 - x0
+    if avoid:
+        ax, ay, _aw, _ah = avoid
+        s_side = min((ax - 0.12 - bx - L - R) / wd, (bh - T - B) / top)
+        s_stack = min((bw - L - R) / wd, (ay - 0.1 - by - T - B) / top)
+        s_raw, side = max(s_side, s_stack), s_side >= s_stack
+    else:
+        s_raw, side = min((bw - L - R) / wd, (bh - T - B) / top), True
+    s, words = _snap_scale(max(s_raw, 1 / 200))
+    ox = bx + L - x0 * s
+    floor = by + T + top * s
+    return {"s": s, "words": words, "ox": ox, "floor": floor, "right": ox + x1 * s + R,
+            "bottom": floor + B, "side": side, "xr_extra": 0.45 if right_fe else 0.0, "marks": fes}
+
+
+def front_elevation(svg: Svg, job: Job, box, plan: dict | None = None) -> None:
     bx, by, bw, bh = box
     span_b, span_u = job.run_span("base"), job.run_span("upper")
     spans = [s for s in (span_b, span_u) if s]
     x0 = min(s[0] for s in spans)
     x1 = max(s[1] for s in spans)
     top = max(c.z + c.params.height for c in job.cabs)
-    lpad = 1.05 if any(c["anchor"] == "left" and c["page"] in ("", "front")
-                       for c in sm.parse_callouts(job.settings or {})) else 0.0
-    s, _words = _scale(x1 - x0, top, bw - 2.6 - lpad, bh - 2.2)
     existing = existing_run(job.cabs)
     title = "EXISTING CABINETS" if existing else "FRONT ELEVATION"
-    _heading(svg, bx, by + 0.2, title)
-    ox = bx + 0.6 + lpad + (bw - 2.6 - lpad - (x1 - x0) * s) / 2 - x0 * s
-    floor = by + 1.25 + top * s
+    if plan:
+        s, ox, floor = plan["s"], plan["ox"], plan["floor"]
+        _heading(svg, bx, by + 0.2, title, plan["words"])
+    else:
+        lpad = 1.05 if any(c["anchor"] == "left" and c["page"] in ("", "front")
+                           for c in sm.parse_callouts(job.settings or {})) else 0.0
+        s, _words = _scale(x1 - x0, top, bw - 2.6 - lpad, bh - 2.2)
+        _heading(svg, bx, by + 0.2, title)
+        ox = bx + 0.6 + lpad + (bw - 2.6 - lpad - (x1 - x0) * s) / 2 - x0 * s
+        floor = by + 1.25 + top * s
     X = lambda x: ox + x * s
     Z = lambda z: floor - z * s
 
@@ -357,6 +459,9 @@ def front_elevation(svg: Svg, job: Job, box) -> None:
         svg.text(X(fx + fw / 2), floor + 0.24, "F", size=0.15, anchor="middle",
                  weight="bold", fill=INK)
     _swing_marks(svg, job.boxes, X, Z)
+    if plan:
+        front_labels(svg, job.boxes, X, Z, loose_cabs(job))
+        draw_fe(svg, plan["marks"], X, Z)
 
     # tags
     for c in job.cabs:
@@ -411,7 +516,7 @@ def front_elevation(svg: Svg, job: Job, box) -> None:
         _hdim(svg, X(span_u[0]), X(span_u[1]), Z(utop) - 0.82, "uppers " + ft_in(span_u[1] - span_u[0]),
               size=0.13)
     # heights on the right
-    xr = X(x1) + 0.45
+    xr = X(x1) + 0.45 + (plan or {}).get("xr_extra", 0.0)
     if job.bases:
         bh_ = job.counter.top_z if job.counter else max(c.params.height for c in job.bases)
         _vdim(svg, xr, Z(0), Z(bh_), fmt_in(bh_), size=0.12)
@@ -424,6 +529,7 @@ def front_elevation(svg: Svg, job: Job, box) -> None:
         _vdim(svg, xr + 0.4, Z(0), Z(ut), "overall " + ft_in(ut), size=0.13)
         svg.line(xr - 0.1, Z(ub), xr + 0.6, Z(ub), stroke=SOFT, sw=0.004, dash="0.03,0.03")
     draw_callouts(svg, job, X, Z, "front")
+    return None
 
 
 def _extent(job: Job, name: str):
@@ -439,18 +545,8 @@ def _extent(job: Job, name: str):
 
 
 def job_callouts(job: Job, page: str) -> list[dict]:
-    """Callouts for this page: the job's own, plus the automatic no-pull-holes arrows."""
-    out = [c for c in sm.parse_callouts(job.settings or {}) if c["page"] in ("", page)]
-    if page == "front" and sm.pulls_loose(job):
-        uppers = sorted([c for c in job.uppers if c.params.pulls_loose], key=lambda c: c.x)
-        bases = sorted([c for c in job.bases if c.params.pulls_loose], key=lambda c: -c.x)
-        if uppers:
-            out.append({"cab": uppers[0].name, "anchor": "bottom", "offset": (0.0, 0.62),
-                        "text": "NO PULL HOLES", "page": "front", "auto": True})
-        if bases:
-            out.append({"cab": bases[0].name, "anchor": "top", "offset": (0.0, -0.62),
-                        "text": "NO PULL HOLES", "page": "front", "auto": True})
-    return out
+    """The job's own callouts for this page. Finished ends are plain F.E. text, not callouts."""
+    return [c for c in sm.parse_callouts(job.settings or {}) if c["page"] in ("", page)]
 
 
 def draw_callouts(svg: Svg, job: Job, X, Z, page: str, only: dict | None = None) -> None:
@@ -468,8 +564,16 @@ def draw_callouts(svg: Svg, job: Job, X, Z, page: str, only: dict | None = None)
         sm.leader(svg, ax, ay, ax + dx, ay + dy, co["text"], color=sm.RED if red else INK)
 
 
-def front_labels(svg: Svg, boxes, X, Z) -> None:
-    """Size of every door and drawer front, W x H, on the front itself."""
+NO_DRILL = "NO DRILL - pulls ship loose"
+
+
+def loose_cabs(job: Job) -> set[str]:
+    return {c.name for c in job.cabs if c.params.pulls_loose and (c.params.doors or c.params.drawers)}
+
+
+def front_labels(svg: Svg, boxes, X, Z, loose=()) -> None:
+    """Size of every door and drawer front, W x H, on the front itself. Cabinets named in `loose`
+    (pulls ship loose) get a small red NO DRILL note on each front."""
     for b in boxes:
         name = b.name.split(" / ")[-1]
         if not name.startswith(("Door", "Drawer front", "False front")):
@@ -486,9 +590,26 @@ def front_labels(svg: Svg, boxes, X, Z) -> None:
             svg.text(cx, cy - 0.02, f"{fmt_in(dx)} x", size=size, anchor="middle", weight="bold", fill=ink)
             svg.text(cx, cy + size * 1.1, fmt_in(dz), size=size, anchor="middle", weight="bold", fill=ink)
         else:
-            svg.text(cx, cy - 0.02, kind, size=size, anchor="middle", fill=ink)
-            svg.text(cx, cy + size * 1.15, f"{fmt_in(dx)} x {fmt_in(dz)}", size=size, anchor="middle",
-                     weight="bold", fill=ink)
+            short = dz * (Z(0) - Z(1)) < 0.75                  # a drawer or false front: kind and size share a line
+            if short:
+                svg.text(cx - 0.07, cy - 0.04, kind, size=size, anchor="end", fill=ink)
+                svg.text(cx + 0.05, cy - 0.04, f"{fmt_in(dx)} x {fmt_in(dz)}", size=size, anchor="start",
+                         weight="bold", fill=ink)
+                ny = cy + size * 1.2
+            else:
+                svg.text(cx, cy - 0.02, kind, size=size, anchor="middle", fill=ink)
+                svg.text(cx, cy + size * 1.15, f"{fmt_in(dx)} x {fmt_in(dz)}", size=size, anchor="middle",
+                         weight="bold", fill=ink)
+                ny = cy + size * 2.45
+            owner = b.name.split(" / ")[0]
+            if any(owner == n or owner.endswith(" " + n) for n in loose):
+                fw = dx * (X(1) - X(0))
+                if fw >= len(NO_DRILL) * typ.MIN_TEXT * 0.56 + 0.15:
+                    svg.text(cx, ny, NO_DRILL, size=typ.MIN_TEXT, anchor="middle", fill=sm.RED)
+                else:
+                    svg.text(cx, ny, "NO DRILL", size=typ.MIN_TEXT, anchor="middle", fill=sm.RED)
+                    svg.text(cx, ny + size * 1.1, "pulls ship loose", size=typ.MIN_TEXT, anchor="middle",
+                             fill=sm.RED)
 
 
 def plan_view(svg: Svg, job: Job, box) -> None:
@@ -499,7 +620,7 @@ def plan_view(svg: Svg, job: Job, box) -> None:
     wall = job.wall_y
     depth = wall + 0.75
     s, _words = _scale(x1 - x0, depth, bw - 1.6, bh - 1.3)
-    _heading(svg, bx, by + 0.2, "PLAN (TOP VIEW)")
+    _heading(svg, bx, by + 0.2, "PLAN (TOP VIEW)", _words)
     ox = bx + 0.7 + (bw - 1.6 - (x1 - x0) * s) / 2 - x0 * s
     oy = by + 0.75
     X = lambda x: ox + x * s
@@ -563,7 +684,7 @@ def end_view(svg: Svg, job: Job, box) -> None:
     wall = job.wall_y
     top = max(c.z + c.params.height for c in job.cabs)
     s, _words = _scale(wall + 1, top, bw - 1.6, bh - 1.25)
-    _heading(svg, bx, by + 0.2, "END VIEW")
+    _heading(svg, bx, by + 0.2, "END VIEW", _words)
     ox = bx + 0.75 + (bw - 1.6 - (wall + 1) * s) / 2 + 0.75 * s
     floor = by + 0.75 + top * s
     Yx = lambda y: ox + y * s            # front on the left, wall on the right
@@ -789,16 +910,26 @@ BLOCK_H = 2.95
 # Cabinets table sits immediately left of that block, same bottom edge.
 SCHED_W = 5.85
 SCHED_GAP = 0.12
+# Later pages carry a minimal header (job #, page, version) instead of the full block.
+MINI_W = 4.05
+MINI_H = 0.62
 
 
-def sheet_zones() -> tuple[tuple[float, float, float, float], tuple[float, float, float, float]]:
-    """(upper full width, lower left of the identity block)."""
+def is_first(page: str) -> bool:
+    """Page 1 of a set, or a stand-alone sheet: the one page with the full title block."""
+    page = (page or "").strip().replace("Page ", "")
+    return not page or page.startswith("1 of")
+
+
+def sheet_zones(full: bool = True) -> tuple[tuple[float, float, float, float], tuple[float, float, float, float]]:
+    """(upper full width, lower left of the identity block or the minimal header)."""
+    bw, bh = (BLOCK_W, BLOCK_H) if full else (MINI_W, MINI_H)
     ux, uy = M + 0.06, M + 0.08 + sm.top_reserve()
     uw = PAGE_W - 2 * M - 0.12
-    uh = PAGE_H - M - BLOCK_H - 0.08 - uy
+    uh = PAGE_H - M - bh - 0.08 - uy
     lx = ux
-    ly = PAGE_H - M - BLOCK_H + 0.04
-    lw = PAGE_W - M - BLOCK_W - 0.1 - lx
+    ly = PAGE_H - M - bh + 0.04
+    lw = PAGE_W - M - bw - 0.1 - lx
     lh = PAGE_H - M - 0.04 - ly
     return (ux, uy, uw, uh), (lx, ly, lw, max(lh, 0.5))
 
@@ -899,6 +1030,10 @@ def _identity_block(svg: Svg, job: Job, date: str, drawing: str, page: str,
             svg.text(x + pad + lab, ry, shown, size=size, weight="bold", fill=br.INK)
     col_w = (w - 2 * pad) / 2
     yy0 = ry + 0.28
+    wide_scale = None
+    if scale and len(scale) * value_s * 0.58 > col_w - 0.56:      # too long for a half row: its own row
+        wide_scale = scale
+        facts = [f for f in facts if f[0] != "SCALE"]
     for i, (label, value) in enumerate(facts):
         col, r = i % 2, i // 2
         xx = x + pad + col * col_w
@@ -906,19 +1041,54 @@ def _identity_block(svg: Svg, job: Job, date: str, drawing: str, page: str,
         svg.text(xx, yy, label, size=label_s, fill=br.SOFT)
         svg.text(xx + 0.52, yy, _fit(str(value), value_s, col_w - 0.54), size=value_s,
                  weight="bold", fill=br.INK)
+    if wide_scale:
+        yy = yy0 + ((len(facts) + 1) // 2) * row
+        svg.text(x + pad, yy, "SCALE", size=label_s, fill=br.SOFT)
+        svg.text(x + pad + 0.52, yy, _fit(wide_scale, value_s, w - 2 * pad - 0.54), size=value_s,
+                 weight="bold", fill=br.INK)
     svg.text(x + pad, y + h - 0.42, br.COMPANY, size=typ.MIN_TEXT, weight="bold", fill=br.NAVY)
     svg.text(x + pad, y + h - 0.26, br.STREET, size=typ.MIN_TEXT, fill=br.SOFT)
     svg.text(x + pad, y + h - 0.10, f"{br.CITY}  {br.PHONE}", size=typ.MIN_TEXT, fill=br.SOFT)
 
 
 
+def _mini_header(svg: Svg, job: Job, date: str, drawing: str, page: str, scale: str | None = None) -> None:
+    """Pages after the first: drawing name, job #, page and version. Nothing else."""
+    from . import branding as br
+    from . import jobheader as jh
+    x, y = PAGE_W - M - MINI_W, PAGE_H - M - MINI_H
+    w, h, pad = MINI_W, MINI_H, 0.08
+    svg.rect(x, y, w, h, fill="#ffffff", stroke=br.RULE, sw=0.008)
+    svg.line(x, y, x + w, y, stroke=br.NAVY, sw=0.022)
+    logo_h = 0.2
+    logo_w = logo_h * 2860 / 960
+    svg.group(br.logo_svg(x + w - pad - logo_w, y + 0.06, logo_h))
+    ver = sm.doc_version()
+    inner = w - 2 * pad - logo_w - 0.08
+    draw, size = _fit_line(drawing, inner, max_size=typ.TITLE, min_size=typ.MIN_TEXT)
+    svg.text(x + pad, y + 0.25, draw, size=size, weight="bold", fill=br.INK)
+    st = job.settings or {}
+    raw = (job.name or "").strip()
+    hv = jh.from_settings(st, "" if raw.lower() == "cabinet group" else raw)
+    sheet = (page or "").replace("Page ", "") or "1 of 1"
+    bits = [f"JOB # {jh.tbd(hv['job_no'])}", f"PAGE {sheet}"] + ([f"v{ver}"] if ver else [])
+    if scale:
+        bits.append(scale)
+    line = _fit("  ·  ".join(bits), typ.MIN_TEXT, w - 2 * pad)
+    svg.text(x + pad, y + 0.48, line, size=typ.MIN_TEXT, weight="bold", fill=br.INK)
+
+
 def begin_sheet(svg: Svg, job: Job, date: str, drawing: str, page: str = "",
-                cabinets: str | None = None, scale: str | None = None):
-    """Border and the bottom-right block. Returns (upper, lower_left) rectangles."""
+                cabinets: str | None = None, scale: str | None = None, banner: bool = True):
+    """Border, the header (full block on page 1, minimal on later pages) and the small banner.
+    Returns (upper, lower_left) rectangles."""
     svg.rect(M / 2, M / 2, PAGE_W - M, PAGE_H - M, fill="none", stroke=INK, sw=0.014)
-    _identity_block(svg, job, date, drawing, page, cabinets, scale)
-    sm.banner(svg, PAGE_W, M)
-    return sheet_zones()
+    first = is_first(page)
+    if first:
+        _identity_block(svg, job, date, drawing, page, cabinets, scale)
+    else:
+        _mini_header(svg, job, date, drawing, page, scale)
+    return sheet_zones(first)
 
 
 def title_block(svg: Svg, job: Job, box, date: str, drawing: str = "Carpenter 2D",
@@ -928,12 +1098,24 @@ def title_block(svg: Svg, job: Job, box, date: str, drawing: str = "Carpenter 2D
 
 
 # --------------------------------------------------------------------------- detail pages
+_SAME_DRAWING_IGNORES = ("name", "left_side", "right_side", "laminate_right_side", "has_spacer",
+                         "spacer_side", "spacer_gap", "counter_overhang_left", "counter_overhang_right")
+
+
+def _drawing_key(params) -> tuple:
+    """Cabinets that draw identically share a page. Two of one style at different sizes do not."""
+    from dataclasses import asdict
+    d = asdict(params)
+    return tuple(sorted((k, repr(v)) for k, v in d.items() if k not in _SAME_DRAWING_IGNORES))
+
+
 def style_groups(job: Job) -> list[tuple[str, list]]:
-    """Styles in the order they first appear (bases left to right, then uppers)."""
-    order: dict[str, list] = {}
+    """One group per distinct drawing, in the order first seen (bases left to right, then uppers).
+    Same style at another size gets its own group; ends (F.E.) do not split a group."""
+    order: dict[tuple, tuple[str, list]] = {}
     for c in sorted(job.cabs, key=lambda c: (c.run != "base", c.x)):
-        order.setdefault(c.params.style, []).append(c)
-    return list(order.items())
+        order.setdefault(_drawing_key(c.params), (c.params.style, []))[1].append(c)
+    return list(order.values())
 
 
 def _style_name(style: str) -> str:
@@ -1037,37 +1219,51 @@ def _std_scale(fit: float) -> tuple[float, str]:
 
 
 def detail_page(job: Job, style: str, cabs: list, date: str, page: str) -> Svg:
-    """One style, drawings only. The prose list and the width table are gone (Brook)."""
+    """One style, drawings only: front, side, top and 3D, each with its scale. The hardware list is
+    on page 2 and the full title block on page 1; this page has the minimal header."""
     rep = cabs[0]
     p = rep.params
     lone = _single(rep, job.name)
     boxes = lone.boxes
     W, H, D = p.width, p.height, p.depth + 0.75        # depth includes the fronts
-    (ux, uy, uw, uh), (lx, ly, lw, lh) = sheet_zones()
-    iso_w = min(4.8, uw * 0.30)
-    left_span = (ly + lh) - uy
-    ortho_h = left_span * 0.56
+    (ux, uy, uw, _uh), _low = sheet_zones(False)
+    bottom = PAGE_H - M - 0.04
+    iso_w = min(5.6, uw * 0.34)
+    ortho_h = (bottom - uy) * 0.58
+    left_c = [c for c in cabs if getattr(c.params, "left_side", "wall") != "wall"]
+    right_c = [c for c in cabs if getattr(c.params, "right_side", "wall") != "wall"]
+    left_fe, right_fe = bool(left_c), bool(right_c)
+
+    def fe_text(some):    # "F.E." for all of them, else name the ones that have it
+        return "F.E." if len(some) == len(cabs) else "F.E. " + ",".join(job.codes.get(c.name, c.name) for c in some)
+    lt, rt = fe_text(left_c), fe_text(right_c)
+    lpad, rpad = (0.4 + 0.1 * (len(lt) - 4) if left_fe else 0.0), (0.45 + 0.1 * (len(rt) - 4) if right_fe else 0.0)
     front_col = (uw - iso_w) * 0.54
     side_col = (uw - iso_w) - front_col
-    fit = min((ortho_h - 0.9) / max(H, 1.0), (front_col - 1.15) / max(W, 1.0),
+    fit = min((ortho_h - 0.9) / max(H, 1.0), (front_col - 1.15 - lpad - rpad) / max(W, 1.0),
               (side_col - 1.15) / max(D + 0.8, 1.0))
     s, words = _std_scale(fit)
     top_y = uy + ortho_h + 0.04
-    top_h = (ly + lh) - top_y
-    fit_top = min((top_h - 0.7) / max(D, 1.0), (lw - 1.15) / max(W, 1.0))
+    top_h = bottom - top_y
+    fit_top = min((top_h - 0.7) / max(D, 1.0), (uw * 0.55 - 1.15) / max(W, 1.0))
     st, top_words = _std_scale(fit_top)
-    scale = words if words == top_words else f"{words}  ·  top {top_words}"
     svg = Svg(PAGE_W, PAGE_H)
-    begin_sheet(svg, job, date, _style_name(style).upper(), page,
-                cabinets=f"{len(cabs)} of this style", scale=scale)
+    begin_sheet(svg, job, date, f"{_style_name(style).upper()}  {fmt_in(p.width)} x {fmt_in(p.height)}", page,
+                cabinets=f"{len(cabs)} of this style")
 
-    fx, fy = ux + 0.62, uy + 0.32
-    _heading(svg, ux, uy + 0.18, "FRONT")
+    fx, fy = ux + 0.62 + lpad, uy + 0.32
+    _heading(svg, ux, uy + 0.18, "FRONT", words)
+    tags = ", ".join(job.codes.get(c.name, c.name) for c in cabs)
+    svg.text(ux + front_col, uy + 0.18, f"{len(cabs)} x   {tags}", size=0.13, weight="bold",
+             anchor="end", fill=INK)
     X = lambda x: fx + x * s
     Z = lambda z: fy + (H - z) * s
     _ortho(svg, boxes, "front", X, Z)
     _swing_marks(svg, boxes, X, Z)
-    front_labels(svg, boxes, X, Z)
+    front_labels(svg, boxes, X, Z, loose_cabs(job))
+    marks = ([{"side": "left", "x": 0.0, "z": H / 2, "text": lt}] if left_fe else []) + \
+            ([{"side": "right", "x": W, "z": H / 2, "text": rt}] if right_fe else [])
+    draw_fe(svg, marks, X, Z, dx=0.5)
     if p.is_microwave:
         lo = p.case_bottom_z + p.carcass_thk
         _vdim(svg, X(0) - 0.3, Z(lo), Z(lo + p.mw_opening_h), f"opening {fmt_in(p.mw_opening_h)}",
@@ -1083,7 +1279,7 @@ def detail_page(job: Job, style: str, cabs: list, date: str, page: str) -> Svg:
         _vdim(svg, X(0) - 0.3, Z(bot), Z(top), fmt_in(top - bot), size=typ.MIN_TEXT, ext_to=X(0) - 0.03)
 
     sx0 = ux + front_col + 0.55
-    _heading(svg, ux + front_col, uy + 0.18, "SIDE")
+    _heading(svg, ux + front_col + 0.2, uy + 0.18 + 0.0, "SIDE", words)
     SY = lambda y: sx0 + (y + 0.75) * s
     _ortho(svg, boxes, "side", SY, Z)
     _hdim(svg, SY(-0.75), SY(p.depth), Z(0) + 0.35, f"D = {fmt_in(D)}", size=0.13, ext_to=Z(0) + 0.03)
@@ -1094,30 +1290,16 @@ def detail_page(job: Job, style: str, cabs: list, date: str, page: str) -> Svg:
 
     iso_view(svg, lone, (ux + uw - iso_w, uy, iso_w, ortho_h),
              ground=not str(p.style).startswith("upper"), dim_text=f"W = {fmt_in(W)}")
-    mine = {c.name: (0.0, 0.0, W, H) for c in cabs[:1]}
-    for c in cabs[1:]:
-        mine[c.name] = (0.0, 0.0, W, H)
+    mine = {c.name: (0.0, 0.0, W, H) for c in cabs}
     draw_callouts(svg, job, X, Z, "detail", only=mine)
-    if p.pulls_loose and (p.doors or p.drawers):
-        sm.leader(svg, X(W / 2), Z(0) - 0.02, X(W / 2), Z(0) + 1.4, "NO PULL HOLES", color=sm.RED)
 
-    _heading(svg, lx, top_y + 0.16, "TOP")
-    tx, ty0 = lx + 0.62, top_y + 0.36
+    _heading(svg, ux, top_y + 0.16, "TOP", top_words)
+    tx, ty0 = ux + 0.62, top_y + 0.36
     XT = lambda x: tx + x * st
     TY = lambda y: ty0 + (p.depth - y) * st
     _ortho(svg, boxes, "top", XT, TY)
     _hdim(svg, XT(0), XT(W), TY(-0.75) + 0.32, f"W = {fmt_in(W)}", size=0.12, ext_to=TY(-0.75) + 0.03)
     _vdim(svg, XT(W) + 0.32, TY(-0.75), TY(p.depth), fmt_in(D), size=typ.MIN_TEXT, ext_to=XT(W) + 0.03)
-    hl = kitchen_hardware(cabs)
-    if hl:
-        block_x = PAGE_W - M - BLOCK_W
-        hx = XT(W) + 1.0
-        if block_x - 0.15 - hx >= 4.4:
-            _hardware_block(svg, hl, hx, top_y + 0.02, min(6.8, block_x - 0.15 - hx),
-                            (ly + lh) - top_y - 0.1, f"HARDWARE ({len(cabs)} of this style)")
-        else:
-            _hardware_block(svg, hl, ux + uw - iso_w, uy + ortho_h + 0.1, iso_w, 2.2,
-                            f"HARDWARE ({len(cabs)} of this style)")
     return svg
 
 
@@ -1265,7 +1447,7 @@ def counter_page(job: Job, date: str, page: str) -> Svg:
     """Countertop sheet: front, top, side, and the build-up drawing. No prose."""
     ct = job.counter
     svg = Svg(PAGE_W, PAGE_H)
-    (cx, cy, cw, ch), (lx, ly, lw, lh) = sheet_zones()
+    (cx, cy, cw, ch), (lx, ly, lw, lh) = sheet_zones(is_first(page))
     front_h = 2.2
     under_extra = 1.7
     under_y = ly - under_extra
@@ -1307,20 +1489,37 @@ def render_pages(job: Job, date: str | None = None) -> list[Svg]:
     if shop is None:
         date = date or _dt.date.today().strftime("%B %-d, %Y")
         return [_no_shop_page(job, date)]
-    with palette_for(shop):
+    with palette_for(shop, lines_only=True):
         return _render_pages(shop, date)
 
 
 def _render_pages(job: Job, date: str | None = None) -> list[Svg]:
+    """Page 1 elevations + title block, page 2 details (plan, 3D, cabinets, hardware, notes, sheet
+    counts), the countertop page, one page per style, then a cut diagram per 4x8 sheet."""
+    from . import nest_pages as npg
+    from .nest_project import NestError
     date = date or _dt.date.today().strftime("%B %-d, %Y")
-    groups = style_groups(job)
+    groups, kerf, nest_error = {}, 0.0, ""
+    try:
+        groups, kerf = npg.job_nest(job)
+    except NestError as exc:
+        nest_error = str(exc)
+    sheets = npg.sheet_pages(groups)
+    styles = style_groups(job)
     extra = 1 if job.counter else 0
-    total = 1 + extra + len(groups)
-    pages = [_render(job, date, page=f"1 of {total}")]
+    total = 2 + extra + len(styles) + len(sheets)
+    first = _render(job, date, page=f"1 of {total}")
+    pages = [first, details_page(job, date, f"2 of {total}", with_end=not first.meta.get("end_view"),
+                                 groups=groups, kerf=kerf, nest_error=nest_error)]
     if job.counter:
-        pages.append(counter_page(job, date, f"2 of {total}"))
-    for i, (style, cabs) in enumerate(groups, start=2 + extra):
+        pages.append(counter_page(job, date, f"3 of {total}"))
+    for i, (style, cabs) in enumerate(styles, start=3 + extra):
         pages.append(detail_page(job, style, cabs, date, f"{i} of {total}"))
+    n = len(pages)
+    for g in groups.values():
+        for sh in g.sheets:
+            n += 1
+            pages.append(npg.nest_sheet_page(job, g, sh, (sh.index, len(g.sheets)), date, f"{n} of {total}", kerf))
     return pages
 
 
@@ -1344,9 +1543,9 @@ def notes_block(svg: Svg, notes, x: float, y: float, width: float = 5.0) -> None
         words, line = text.split(), []
         for word in words:
             trial = " ".join(line + [word])
-            if len(trial) * 0.085 * 0.56 > body_w and line:
+            if len(trial) * typ.MIN_TEXT * 0.58 > body_w and line:
                 svg.text(x + 0.95, yy, " ".join(line), size=typ.MIN_TEXT, fill=DIM)
-                yy += 0.13
+                yy += 0.14
                 line = [word]
             else:
                 line.append(word)
@@ -1357,45 +1556,125 @@ def notes_block(svg: Svg, notes, x: float, y: float, width: float = 5.0) -> None
 
 def render(job: Job, date: str | None = None, page: str = "") -> Svg:
     """Page 1: the whole kitchen."""
-    with palette_for(job):
+    with palette_for(job, lines_only=True):
         return _render(job, date, page)
 
 
+def finish_lines(job: Job) -> list[tuple[str, str]]:
+    """The finishes in words, for page 1 (the drawings carry no colour fill): exterior laminate
+    (brand, number and name as in the job), interior melamine, toe kick. Never guessed: a finish the
+    job does not name is left off."""
+    from . import finishes
+    st = job.settings or {}
+    pick = finishes.picks(st)
+    out = []
+    ext = st.get("fronts_label") or ((pick["fronts"] or {}).get("name") if pick.get("fronts") else "")
+    if ext:
+        out.append(("EXTERIOR", f"{ext}" + ("" if "laminate" in ext.lower() else " laminate")))
+    box = st.get("box_label") or ((pick["box"] or {}).get("name") if pick.get("box") else "")
+    if box:
+        out.append(("INTERIOR", f"{box} melamine"))
+    from .kitchen import toe_strip_count
+    if toe_strip_count(job.cabs, st):
+        out.append(("TOE KICK", st.get("toe_label") or "Black laminate, loose strip"))
+    return out
+
+
+def finish_block(svg: Svg, lines: list[tuple[str, str]], x: float, y: float, w: float, h: float) -> None:
+    """A plain boxed FINISH note, no fill."""
+    if not lines:
+        return
+    svg.rect(x, y, w, h, fill="none", stroke=INK, sw=0.014)
+    svg.text(x + 0.1, y + 0.2, "FINISH", size=typ.TITLE, weight="bold", fill=INK)
+    for i, (k, v) in enumerate(lines):
+        yy = y + 0.42 + i * 0.2
+        svg.text(x + 0.1, yy, k, size=typ.MIN_TEXT, weight="bold", fill=SOFT)
+        text, size = _fit_line(v, w - 1.15, max_size=0.14, min_size=typ.MIN_TEXT)
+        svg.text(x + 1.0, yy, text, size=size, weight="bold", fill=INK)
+
+
 def _render(job: Job, date: str | None = None, page: str = "") -> Svg:
-    """Drawings above and left of a short bottom-right band: cabinets table, then the block."""
+    """Page 1: the front elevation as large as it fits, the end view in the room left over, and the
+    full title block bottom right. Plan, 3D, cabinets, hardware and notes are on page 2."""
     date = date or _dt.date.today().strftime("%B %-d, %Y")
     svg = Svg(PAGE_W, PAGE_H)
     cx, cy = M + 0.06, M + 0.08 + sm.top_reserve()
-    block_x = PAGE_W - M - BLOCK_W
-    block_y = PAGE_H - M - BLOCK_H
-    sched_x = block_x - SCHED_GAP - SCHED_W
-    left_w = sched_x - 0.10 - cx
-    left_h = (PAGE_H - M - 0.04) - cy
-    elev_h = left_h * 0.62
-    begin_sheet(svg, job, date, "Carpenter 2D", page,
-                scale=elevation_scale_words(job, left_w, elev_h))
-    front_elevation(svg, job, (cx, cy, left_w, elev_h))
-    plan_view(svg, job, (cx, cy + elev_h + 0.06, left_w, left_h - elev_h - 0.06))
-    rx = sched_x
-    rw = PAGE_W - M - 0.06 - rx
-    rh = block_y - 0.08 - cy
+    cw = PAGE_W - M - 0.06 - cx
+    ch = (PAGE_H - M - 0.04) - cy
+    block = (PAGE_W - M - BLOCK_W, PAGE_H - M - BLOCK_H, BLOCK_W, BLOCK_H)
+    fin = finish_lines(job)
+    fin_h = 0.34 + 0.2 * len(fin) if fin else 0.0
+    keep = (block[0], block[1] - fin_h - 0.1, BLOCK_W, BLOCK_H + fin_h + 0.1)    # finish sits over the block
+    plan = elev_plan(job, (cx, cy, cw, ch), keep)
+    begin_sheet(svg, job, date, "Carpenter 2D", page, scale=plan["words"])
+    front_elevation(svg, job, (cx, cy, cw, ch), plan)
+    finish_block(svg, fin, block[0], block[1] - fin_h - 0.08, BLOCK_W, fin_h)
+    meta = {"end_view": False}
+    if plan["side"]:
+        fx = plan["right"] + 0.1
+        fw, fh = (PAGE_W - M - 0.06) - fx, keep[1] - 0.1 - cy
+        if fw >= 2.4 and fh >= 3.2:
+            end_view(svg, job, (fx, cy, fw, fh))
+            meta["end_view"] = True
+    svg.meta = meta
+    return svg
+
+
+CARPENTER_NOTES = ("fronts", "uppers", "sink", "filler", "pulls-loose", "delivery")
+
+
+def carpenter_notes(job: Job) -> list[tuple[str, str]]:
+    """The few notes page 2 carries: the shop notes that apply, then the job's own `# note=` lines
+    (TITLE|text, or just text)."""
+    from .notes import NOTES, facts_from_job
+    f = facts_from_job(job)
+    out = [(n.title, n.render(f)) for n in NOTES
+           if n.audience == "shop" and n.id in CARPENTER_NOTES and n.when(f)]
+    raw = (job.settings or {}).get("notes") or []
+    for line in ([raw] if isinstance(raw, str) else raw):
+        title, _sep, text = str(line).partition("|")
+        out.append((title.strip().upper(), text.strip()) if text.strip() else ("NOTE", title.strip()))
+    return out
+
+
+def details_page(job: Job, date: str, page: str, with_end: bool = True, groups: dict | None = None,
+                 kerf: float = 0.0, nest_error: str = "") -> Svg:
+    """Page 2: plan, 3D, cabinets, hardware, notes and the sheet counts."""
+    from . import nest_pages as npg
+    svg = Svg(PAGE_W, PAGE_H)
+    (ux, uy, uw, _uh), _low = begin_sheet(svg, job, date, "DETAILS", page)
+    tb = 3.7
+    iso_w = 5.6
+    end_w = 3.0 if with_end else 0.0
+    plan_w = uw - iso_w - end_w - 0.1
+    plan_view(svg, job, (ux, uy, plan_w, tb))
+    if with_end:
+        end_view(svg, job, (ux + plan_w + 0.05, uy, end_w, tb))
+    iso_view(svg, job, (ux + uw - iso_w, uy, iso_w, tb))
+    y0 = uy + tb + 0.2
+    col_a = 6.5
+    schedule(svg, job, (ux, y0, col_a, 2.7))
+    ny = y0 + min(2.7, 0.55 + 0.18 * len(job.cabs)) + 0.25
+    notes_block(svg, carpenter_notes(job), ux, ny, col_a)
+    bx_ = ux + col_a + 0.45
+    bw_ = 3.9
     hl = kitchen_hardware(job.cabs, job.settings)
+    yh = y0
     if hl:
-        hw_h = min(rh * 0.5, 0.95 + 0.2 * (len(hl) + 1))
-        rest = rh - hw_h - 0.1
-        iso_view(svg, job, (rx, cy, rw, rest * 0.58))
-        end_view(svg, job, (rx, cy + rest * 0.6, rw, rest * 0.38))
-        _hardware_block(svg, hl, rx, cy + rh - hw_h, min(rw, 7.0), hw_h, "HARDWARE (whole job)")
-    else:
-        iso_view(svg, job, (rx, cy, rw, rh * 0.55))
-        end_view(svg, job, (rx, cy + rh * 0.58, rw, rh * 0.40))
-    schedule(svg, job, (sched_x, block_y, SCHED_W, BLOCK_H))
+        hw_h = min(3.2, 0.62 + 0.19 * (len(hl) + 1))
+        _hardware_block(svg, hl, bx_, y0, bw_, hw_h, "HARDWARE (whole job)")
+        yh = y0 + hw_h + 0.25
+    if groups:
+        npg.sheets_block(svg, groups, kerf, bx_, yh, bw_)
+    elif nest_error:
+        svg.text(bx_, yh, "NOT NESTED: " + _fit(nest_error, typ.MIN_TEXT, bw_ - 1.6), size=typ.MIN_TEXT,
+                 weight="bold", fill=sm.RED)
     return svg
 
 
 def _hardware_block(svg: Svg, lines: list, x: float, y: float, w: float, h: float, title: str) -> None:
     """HARDWARE table plus its caveat: qty, maker, exact model, finish. Unknown models say TBD."""
-    yb = hardware_table(svg, lines, x, y, w, max_h=max(0.8, h - 0.42), title=title)
+    yb = hardware_table(svg, lines, x, y, w, max_h=max(0.8, h - 0.42), title=title, compact=True)
     if any(ln.get("status") in ("TBD", "VERIFY", "confirm") for ln in lines):
         note_block(svg, "NOTE:", "red = model not on file (TBD), or a part still marked confirm. "
                    "Shop-standard hinges, plates, pulls and slides print in the ordinary colour.",

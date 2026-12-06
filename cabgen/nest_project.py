@@ -201,6 +201,7 @@ class Piece:
     width: float      # across the grain
     length: float     # along the grain
     grain: bool = False
+    front: bool = False   # door, drawer front, false front or filler: the laminated face parts
 
 
 @dataclass
@@ -332,16 +333,43 @@ def grain_for(material: str, overrides: dict | None = None) -> bool:
     return any(w in low for w in GRAIN_WORDS)
 
 
-def group_name(part: Part) -> str:
+FRONT_PARTS = ("Door", "Drawer front", "False front", "Filler")
+
+
+def is_front(part: Part) -> bool:
+    return part.name.startswith(FRONT_PARTS)
+
+
+def nest_kwargs(settings: dict | None) -> dict:
+    """Group names for a job whose fronts are laminate: fronts get their own sheets, apart from the
+    box melamine (Brook, Dec 5 2026: white melamine and PL panels are different material).
+    `fronts_label` / `box_label` in the job settings name the finishes (e.g. Formica 909-58 Black)."""
+    from . import finishes
+    st = settings or {}
+    pick = finishes.picks(st)
+    fronts = st.get("fronts_label") or ((pick["fronts"] or {}).get("name") if pick["fronts"] and
+                                        pick["fronts"].get("kind") == "laminate" else "")
+    if not fronts:
+        return {}
+    box = st.get("box_label") or (pick["box"] or {}).get("name") or ""
+    return {"fronts_name": f"PL fronts - {fronts}", "box_name": box}
+
+
+def group_name(part: Part, fronts_name: str | None = None, box_name: str | None = None) -> str:
     """Material and true thickness. Back panels are always their own nest."""
     body = re.sub(r'^\s*[\d /.-]+"\s*', "", part.material).strip() or part.material
+    if fronts_name and is_front(part):
+        return f"{fmt_in(part.thk)} {fronts_name}"
+    if box_name and "melamine" in body.lower() and "laminated" not in body.lower():
+        body = f"{body} - {box_name}" if " + " not in body else body
     name = f"{fmt_in(part.thk)} {body}"
     if part.name.startswith("Back panel"):
         name += " - back panels"
     return name
 
 
-def project_pieces(cabs, grain: dict | None = None, extra=None) -> list[Piece]:
+def project_pieces(cabs, grain: dict | None = None, extra=None, fronts_name: str | None = None,
+                   box_name: str | None = None) -> list[Piece]:
     """Every piece of the project in cabinet order (bases left to right, then uppers)."""
     codes = cabinet_codes(cabs)
     ordered = sorted(cabs, key=lambda c: (c.run != "base", c.x))
@@ -352,19 +380,20 @@ def project_pieces(cabs, grain: dict | None = None, extra=None) -> list[Piece]:
             for lab in labels:
                 out.append(Piece(
                     label=lab, cabinet=cab.name, part=part.name,
-                    group=group_name(part), thk=part.thk,
+                    group=group_name(part, fronts_name, box_name), thk=part.thk,
                     width=part.width, length=part.length,
-                    grain=grain_for(part.material, grain),
+                    grain=grain_for(part.material, grain), front=is_front(part),
                 ))
     for part, labels in extra or []:
         if "solid surface" in part.material.lower():
             continue
         for lab in labels:
             out.append(Piece(
-                label=lab, cabinet=("Filler" if part.name.startswith("Filler") else "Countertop"),
-                part=part.name, group=group_name(part),
+                label=lab, cabinet=("Filler" if part.name.startswith("Filler")
+                                else "Loose" if part.name.startswith("Toe kick") else "Countertop"),
+                part=part.name, group=group_name(part, fronts_name, box_name),
                 thk=part.thk, width=part.width, length=part.length,
-                grain=grain_for(part.material, grain),
+                grain=grain_for(part.material, grain), front=is_front(part),
             ))
     return out
 
@@ -495,10 +524,11 @@ def _into_strip_wider(group, p, orients, L, k) -> bool:
 
 
 def nest_project(cabs, sheet_w: float = SHEET_W, sheet_l: float = SHEET_L,
-                 kerf: float = KERF, grain: dict | None = None, extra=None) -> dict[str, Group]:
+                 kerf: float = KERF, grain: dict | None = None, extra=None,
+                 fronts_name: str | None = None, box_name: str | None = None) -> dict[str, Group]:
     """`extra` is [(Part, [label])] nested after the cabinets (the countertop).
     Solid surface is listed, never nested on plywood sheets."""
-    return nest_pieces(project_pieces(cabs, grain, extra), sheet_w, sheet_l, kerf)
+    return nest_pieces(project_pieces(cabs, grain, extra, fronts_name, box_name), sheet_w, sheet_l, kerf)
 
 
 # --------------------------------------------------------------------------- text out

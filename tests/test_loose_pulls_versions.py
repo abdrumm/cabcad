@@ -61,7 +61,7 @@ def test_loose_pulls_are_counted_from_the_model_and_listed(sheet):
     cabs = place_kitchen(*reversed(load_kitchen(sheet)), "t")
     settings = load_kitchen(sheet)[0]
     lines = kitchen_hardware(cabs, settings)
-    pull = next(ln for ln in lines if "pull" in ln["desc"])
+    pull = next(ln for ln in lines if "pull" in ln["desc"].lower())
     # Upper 1: 1 door, Upper 2: 2 doors, Base 1: door + drawer, sink base: 2 doors (false front has none)
     assert pull["qty"] == 7 and "SEND LOOSE" in pull["desc"]
     assert lines[-1]["desc"].startswith('Toe kick cover, 4" x 96"') and lines[-1]["qty"] == 1
@@ -92,13 +92,14 @@ def test_every_page_has_the_banner_sizes_callouts_and_version(sheet, tmp_path):
     assert len(svgs) >= 3
     for path in svgs:
         text = path.read_text(encoding="utf-8")
-        assert sm.LOOSE_BANNER in text, path.name
-        assert " v3<" in text, path.name
+        assert sm.LOOSE_BANNER not in text, path.name         # no banner on the carpenter pages
+        assert " v3" in text, path.name
     front = (tmp_path / "out" / "x.svg").read_text(encoding="utf-8")
-    assert "FIN END" in front and "1&quot; FILLER" in front and "NO PULL HOLES" in front
+    assert "1&quot; FILLER" in front
+    assert "NO DRILL - pulls ship loose" in front or "pulls ship loose" in front   # small note on each front
     detail = " ".join(p.read_text(encoding="utf-8") for p in svgs if p.name != "x.svg")
     assert "DOOR" in detail and "DRAWER" in detail            # sizes on each front
-    assert "SEND LOOSE" in detail                             # hardware table says so; no pull is drawn
+    assert "ship loose" in detail                             # hardware table says so; no pull is drawn
 
 
 def test_banner_and_callout_text_are_bigger_than_the_floor():
@@ -112,7 +113,8 @@ def test_packing_list_uses_the_model_count(sheet, tmp_path):
     assert pull_counts(job) == (7, 6, 1)
     out = write_packing_list(job, tmp_path, "pl", png=False, date="Dec 5, 2026")
     text = Path(out["svg"]).read_text(encoding="utf-8")
-    assert "Pulls counted from the model: 7" in text and sm.LOOSE_BANNER in text
+    assert "Pulls counted from the model: 7" in text and "NO DRILL - pulls ship loose" in text
+    assert sm.LOOSE_BANNER not in text
     assert "DELIVERY ONLY" in text and "SEND LOOSE" in text
 
 

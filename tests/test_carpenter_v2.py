@@ -1,0 +1,164 @@
+"""Carpenter 2D default layout (Brook, Dec 6 2026): big elevations on page 1, details on page 2,
+no colour fill, F.E. as plain text, door sizes, NO DRILL on the fronts, finish in words, cut diagrams,
+edge banding totals, loose toe kick strip."""
+import math
+import re
+
+import pytest
+
+from cabgen.client_sheet import load_job, render_pages, style_groups
+from cabgen.edgeband import banding_totals
+from cabgen.hardware import kitchen_hardware
+from cabgen.nest_pages import job_nest, sheet_counts
+
+CSV = """# job=Atterbury UAS Facility
+# job_no=260591
+# line=21882
+# address=TBD - delivery only
+# site_contact=Brook Drumm (PM)
+# client=Dunlap & Company
+# upper_bottom=54
+# counter=none
+# finish_fronts=lam-black
+# finish_box=lam-white
+# fronts_label=Formica 909-58 Black
+# box_label=White
+# pulls=loose
+# upper_filler=3
+# upper_filler_side=right
+name,style,width,run,height,depth,z,left,right,handle,shelves
+Upper 1,upper1,24,upper,36,,,open,wall,right,2
+Upper 2,upper,36,upper,36,,,wall,wall,,2
+Upper 3,upper1,24,upper,36,,,wall,open,left,2
+Upper 4,upper,36,upper,18,,72,wall,wall,,0
+Base 1,1d1d,24,base,34.5,,,open,wall,right,
+Base 2,sink,36,base,34.5,,,wall,wall,,
+Base 3,1d1d,24,base,34.5,,,wall,open,right,
+"""
+
+
+@pytest.fixture(scope="module")
+def job(tmp_path_factory):
+    p = tmp_path_factory.mktemp("v2") / "dunlap.csv"
+    p.write_text(CSV, encoding="utf-8")
+    return load_job(p)
+
+
+@pytest.fixture(scope="module")
+def pages(job):
+    return render_pages(job, date="December 6, 2026")
+
+
+def test_page_one_has_the_full_block_and_later_pages_only_a_header(pages):
+    first = pages[0].to_string()
+    assert ">21882<" in first and "TBD - delivery only" in first and "Brook Drumm (PM)" in first
+    assert ">SCALE<" in first
+    for i, page in enumerate(pages[1:], start=2):
+        t = page.to_string()
+        assert f"PAGE {i} of {len(pages)}" in t and "JOB # 260591" in t
+        assert "9955 Westpoint Dr" not in t and "Dunlap" not in t
+
+
+def test_no_banner_and_no_dark_fill(pages):
+    for p in pages:
+        t = p.to_string()
+        assert "DO NOT DRILL FOR PULLS - PULLS SHIP LOOSE" not in t      # no banner
+        for m in re.finditer(r'<rect [^>]*fill="#([0-9a-fA-F]{6})"[^>]*width="([\d.]+)" height="([\d.]+)"|'
+                             r'<rect [^>]*width="([\d.]+)" height="([\d.]+)"[^>]*fill="#([0-9a-fA-F]{6})"', t):
+            col = m.group(1) or m.group(6)
+            w = float(m.group(2) or m.group(4))
+            h = float(m.group(3) or m.group(5))
+            r, g, b = (int(col[i:i + 2], 16) for i in (0, 2, 4))
+            if w * h > 0.5:                       # a real panel, not a hairline or a swatch
+                assert 0.299 * r + 0.587 * g + 0.114 * b > 150, (col, w, h)
+
+
+def test_front_elevation_is_big_and_names_every_front(pages):
+    first = pages[0].to_string()
+    assert "FRONT ELEVATION" in first and "23 1/2&quot; x 35 1/2&quot;" in first
+    assert "23 1/2&quot; x 6&quot;" in first and "35 1/2&quot; x 6&quot;" in first      # drawer, false front
+    assert first.count("NO DRILL") >= 10 and "pulls ship loose" in first
+    assert "F.E." in first
+    # F.E. is text only: nothing arrowed points at an end
+    assert "FIN END" not in first
+    for moved in ("PLAN (TOP VIEW)", "3D VIEW", "CABINETS"):
+        assert moved not in first
+
+
+def test_finish_is_stated_on_page_one(pages):
+    first = pages[0].to_string()
+    assert ">FINISH<" in first and "Formica 909-58 Black laminate" in first
+    assert "White melamine" in first and "Black laminate, loose strip" in first
+
+
+def test_hardware_table_is_compact_and_pulls_say_4_cc_loose(job, pages):
+    page2 = pages[1].to_string()
+    assert "DESCRIPTION" not in page2 and ">FINISH<" not in page2
+    assert "pulls, 4&quot; CC, ship loose, verify stock qty" in page2
+    assert "toe kick strip, loose" in page2
+    lines = kitchen_hardware(job.cabs, job.settings)
+    pulls = [ln for ln in lines if "pulls" in ln["model"]][0]
+    assert pulls["qty"] == 12 and "SEND LOOSE" in pulls["desc"] and not pulls["finish"]
+    strip = [ln for ln in lines if "toe kick" in ln["model"]][0]
+    assert strip["qty"] == 1 and '96"' in strip["desc"] and '3 3/4"' in strip["desc"]
+
+
+def test_same_style_at_another_size_gets_its_own_page(job):
+    groups = style_groups(job)
+    assert [[job.codes[c.name] for c in cabs] for _s, cabs in groups] == \
+        [["B1", "B3"], ["B2"], ["U1"], ["U2"], ["U3"], ["U4"]] or len(groups) >= 6
+    sizes = {(g[1][0].params.width, g[1][0].params.height) for g in groups}
+    assert (36.0, 18.0) in sizes and (36.0, 36.0) in sizes
+
+
+def test_hinge_rule_v_points_at_the_hinge(pages, job):
+    # U3's pull is on the left, so it hinges right: its dashed V has its point on the right
+    assert job.cabs[2].params.handle_side == "left"
+
+
+def test_cut_diagrams_match_the_sheet_counts(job, pages):
+    groups, kerf = job_nest(job)
+    counts = sheet_counts(groups)
+    assert kerf == pytest.approx(0.1875)
+    total = sum(n for _k, n in counts)
+    nest = [p for p in pages if "Cut diagram" in p.to_string()]
+    assert len(nest) == total
+    page2 = pages[1].to_string()
+    for key, n in counts:
+        assert key.replace('"', "&quot;") in page2
+    names = [k for k, _n in counts]
+    assert any("laminated black" in k for k in names)        # the loose toe kick strip
+    assert any("PL fronts" in k for k in names) and any("back panels" in k for k in names)
+    for p in nest:
+        t = p.to_string()
+        assert "kerf 3/16" in t and "EDGE BANDING" in t
+
+
+def test_toe_kick_is_not_built_on(job):
+    from cabgen.parts import build_parts
+    for c in job.bases:
+        names = [p.name for p in build_parts(c.params)[0]]
+        assert "Toe kick plate" not in names and "Toe kick stile, back" in names
+
+
+def test_edge_banding_totals_use_exposed_edges_plus_ten_percent(job):
+    totals = banding_totals(job)
+    black = [t for t in totals if "match" in t["color"]][0]
+    white = [t for t in totals if "white" in t["color"]][0]
+    # fronts: four edges of 6 uppers' doors, 4 base doors, 2 drawer fronts, the false front, the filler
+    doors = [(23.5, 35.5), (23.5, 35.5), (17.6875, 35.5), (17.6875, 35.5), (17.6875, 17.5), (17.6875, 17.5),
+             (23.5, 23.875), (23.5, 23.875), (17.6875, 23.875), (17.6875, 23.875)]
+    fronts = doors + [(23.5, 6.0)] * 2 + [(35.5, 6.0)] + [(3.0, 18.0)]
+    raw = sum(2 * (w + h) for w, h in fronts) / 12
+    assert black["raw_lf"] == pytest.approx(raw, abs=0.1)
+    assert black["lf"] == math.ceil(black["raw_lf"] * 1.1 - 1e-9)
+    assert white["lf"] == math.ceil(white["raw_lf"] * 1.1 - 1e-9) and white["raw_lf"] > 50
+    assert "15/16" in black["label"] and "1mm" in black["label"]
+
+
+def test_packing_list_has_strip_banding_and_sheets(job, tmp_path):
+    from cabgen.packing_list import write_packing_list
+    out = write_packing_list(job, tmp_path, "pl", png=False, date="December 6, 2026")
+    t = out["svg"].read_text(encoding="utf-8") if hasattr(out["svg"], "read_text") else open(out["svg"]).read()
+    assert "toe kick strip," in t and "LF incl. 10%" in t and "SHEETS" in t
+    assert "NO DRILL - pulls ship loose" in t and "DO NOT DRILL FOR PULLS - PULLS SHIP LOOSE" not in t

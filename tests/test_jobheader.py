@@ -87,10 +87,12 @@ def test_carpenter_2d_and_counter_pages_have_the_header(tmp_path):
     sheet.write_text("# job_no=260709\n# client=Design & Build Corporation\n# job=Major Tool Plant\n"
                      "# line=212860\n# address=1458 East 19th Street, Indianapolis IN 46218\n" + text, encoding="utf-8")
     job = load_job(sheet, "Major Tool Plant")
-    for page in render_pages(job, date="December 5, 2026"):
-        s = page.to_string()
-        assert ">212860<" in s and "1458 East 19th Street, Indianapolis IN 46218" in s and ">CONTACT<" in s
-        assert ">TBD<" in s
+    pages = render_pages(job, date="December 5, 2026")
+    first = pages[0].to_string()          # the full title block is on page 1 only
+    assert ">212860<" in first and "1458 East 19th Street, Indianapolis IN 46218" in first and ">CONTACT<" in first
+    assert ">TBD<" in first
+    for page in pages[1:]:                # later pages: minimal header with the job #
+        assert "JOB # 260709" in page.to_string()
 
 
 def test_job_header_is_saved_and_stamped_per_tool(root):

@@ -81,9 +81,9 @@ def test_kitchen_layout_and_the_run_form_show_the_shelf_warning():
 
 def test_carpenter_2d_hardware_table_has_confirmed_models_not_in_red():
     job = load_job(ROOT / "jobs" / "sample-kitchen.csv")
-    page = "".join(render_pages(job, date="December 5, 2026")[0].parts)
+    page = "".join(render_pages(job, date="December 5, 2026")[1].parts)      # details page
     assert "71T5550" in page and "173H7130" in page and "DS-PRO30" in page
-    assert "satin chrome" in page.lower()
+    assert "satin chrome" not in page.lower()      # no description or finish columns (Brook, Dec 6)
     assert "(confirm)" not in page
     # the warning colour is only used if a line is flagged; these are not
     from cabgen.hardware_sheet import FLAG

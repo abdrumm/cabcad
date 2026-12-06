@@ -140,12 +140,15 @@ def load_kitchen(path: Path) -> tuple[dict, list[dict]]:
                     settings[key] = _float(value, f"{path.name} {key}")
                 elif key == "callout":
                     settings.setdefault("callouts", []).append(value)
+                elif key == "note":
+                    settings.setdefault("notes", []).append(value)
                 elif key == "sink_x":
                     settings[key] = _float(value, f"{path.name} {key}")
                 elif key in ("base_walls", "filler_side", "counter", "splash_left", "splash_right",
                              "job", "client", "job_no", "rev", "line", "address", "site_contact", "site_phone",
                              "finish_fronts", "finish_box", "finish_counter", "existing",
-                             "pulls", "loose", "delivery", "upper_filler_side"):
+                             "pulls", "loose", "delivery", "upper_filler_side", "fronts_label", "box_label",
+                             "toe_kick", "toe_label"):
                     settings[key] = value
             continue
         body.append(raw)
@@ -215,6 +218,9 @@ def place_kitchen(rows: list[dict], settings: dict, source: str = "kitchen") -> 
         elif pulls not in ("", "drill"):
             raise KitchenError(f"{source} line {number}: pulls is loose or drill, not {pulls!r}")
         if run == "base":
+            # Standing rule (Brook, Dec 6): no kick face is built on; a loose strip ships instead.
+            # `# toe_kick=built` puts the kick plate back on every base.
+            params.toe_kick_plate = str(settings.get("toe_kick") or "loose").strip().lower() == "built"
             # The toe kick and the counter depth are called out once for the whole
             # base run, so every base in the run gets the same sizes.
             if settings.get("toe_kick_h") is not None:
@@ -283,6 +289,34 @@ def upper_filler(cabs: list, settings: dict | None) -> dict | None:
     x0 = end.x - gap if side == "left" else end.x + end.params.width
     return {"side": side, "gap": gap, "x0": x0, "x1": x0 + gap, "y": end.y, "z": end.z,
             "h": end.params.height, "next_to": end.name}
+
+
+TOE_STRIP_W = 3.75          # 3-3/4" high, cut to length on site
+TOE_STRIP_L = 96.0
+TOE_STRIP_MAT = '1/4" melamine, laminated black'
+
+
+def toe_strip_count(cabs: list, settings: dict | None) -> int:
+    """Loose toe kick strips for the job: one 96" strip per 96" of base run, none when the kick plate
+    is built on or the job has no bases."""
+    import math
+    if str((settings or {}).get("toe_kick") or "loose").strip().lower() == "built":
+        return 0
+    run = sum(c.params.width for c in cabs if c.run == "base" and c.params.has_toe_kick)
+    return max(1, math.ceil(run / TOE_STRIP_L - 1e-9)) if run > 0 else 0
+
+
+def toe_strip_pieces(cabs: list, settings: dict | None) -> list:
+    """[(Part, [label])] for the loose toe kick strip(s): 1/4" melamine, laminated black."""
+    n = toe_strip_count(cabs, settings)
+    if not n:
+        return []
+    from .parts import Part
+    part = Part(name="Toe kick strip", qty=n, material=TOE_STRIP_MAT, thk=0.25,
+                width=TOE_STRIP_W, length=TOE_STRIP_L, banding="None.",
+                laminate="Laminated black.",
+                notes="Ships loose; cut to length on site. Not built on.")
+    return [(part, [f"TKS{i}" for i in range(1, n + 1)])]
 
 
 def upper_filler_pieces(cabs: list, settings: dict | None):
@@ -824,12 +858,14 @@ def write_kitchen(sheet: Path, out_dir: Path, name: str, show: bool,
     boxes, holes, parts = scene_of(shop, settings)
     from .finishes import paint_boxes
     paint_boxes(boxes, settings)
-    from .nest_project import KERF, SHEET_L, SHEET_W, NestError, nest_project, write_project_nest
+    from .nest_project import KERF, SHEET_L, SHEET_W, NestError, nest_kwargs, nest_project, write_project_nest
     kerf = float(settings.get("kerf", KERF))
     try:
         groups = nest_project(shop, float(settings.get("sheet_w", SHEET_W)),
                               float(settings.get("sheet_l", SHEET_L)), kerf,
-                              extra=(counter.parts() if counter else []) + upper_filler_pieces(shop, settings)[1])
+                              extra=(counter.parts() if counter else []) + upper_filler_pieces(shop, settings)[1]
+                                    + toe_strip_pieces(shop, settings),
+                              **nest_kwargs(settings))
     except NestError as exc:
         extra = "".join(f"\n! {w}" for w in door_warns)
         return False, f"nesting: {exc}{extra}"

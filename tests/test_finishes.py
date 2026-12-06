@@ -39,10 +39,13 @@ def test_picks_change_the_client_sheet_colours(tmp_path):
     sheet = tmp_path / "k.csv"
     sheet.write_text(SHEET.format(counter="solid", top="ss-warm-gray"), encoding="utf-8")
     job = load_job(sheet)
-    text = render(job).to_string()
+    from cabgen.client_sheet import render_pages
+    pages = render_pages(job)
     walnut, white, gray = (finishes.get(i)["color"] for i in ("lam-walnut", "lam-white", "ss-warm-gray"))
-    assert walnut in text and gray in text
-    assert "NOTES" not in text and "Walnut look" not in text
+    counter = [p.to_string() for p in pages if "Countertop 2D" in p.to_string()][0]
+    assert gray in counter                          # the countertop keeps its finish colour
+    assert walnut not in pages[0].to_string()       # carpenter fronts are outlines only: no dark fill
+    assert "Walnut look" in pages[0].to_string()      # the finish is stated in words on page 1
 
 
 def test_ar_files_carry_the_finishes_and_textures(tmp_path):

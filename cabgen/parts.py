@@ -401,21 +401,22 @@ def build_parts(p: Params) -> tuple[list[Part], Layout]:
 
     # ------------------------------------------------------------------ toe kick
     if is_base:
-        parts.append(
-            Part(
-                name="Toe kick plate",
-                qty=1,
-                material=MAT_3_4,
-                thk=p.carcass_thk,
-                width=width_in,
-                length=p.toe_kick_h,
-                banding="Top edge; ends.",
-                notes=(
-                    f"The face of the toe kick, butting up to the floor. Recessed "
-                    f"{fmt(p.toe_kick_recess)} from the case front."
-                ),
+        if p.toe_kick_plate:
+            parts.append(
+                Part(
+                    name="Toe kick plate",
+                    qty=1,
+                    material=MAT_3_4,
+                    thk=p.carcass_thk,
+                    width=width_in,
+                    length=p.toe_kick_h,
+                    banding="Top edge; ends.",
+                    notes=(
+                        f"The face of the toe kick, butting up to the floor. Recessed "
+                        f"{fmt(p.toe_kick_recess)} from the case front."
+                    ),
+                )
             )
-        )
         parts.append(
             Part(
                 name="Toe kick stile, back",

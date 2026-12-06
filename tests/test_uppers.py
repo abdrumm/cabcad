@@ -137,7 +137,7 @@ def test_client_sheet_has_a_detail_page_for_each_new_style(tmp_path: Path):
     for s in ("upper_1door", "upper_open", "upper_microwave", "upper_2doors"):
         assert s in styles
     pages = render_pages(job, date="October 24, 2026")
-    text = {s: pages[i].to_string() for i, s in enumerate(["overview", "counter"] + styles)}
+    text = {s: pages[i].to_string() for i, s in enumerate(["overview", "details", "counter"] + styles)}
     one = text["upper_1door"]
     assert "WALL UPPER, 1 DOOR" in one and "WHAT IT IS" not in one
     assert "handle on the left" not in one and "stroke-dasharray" in one
@@ -202,7 +202,7 @@ def test_summary_tables_list_uppers_before_bases(tmp_path: Path):
     runs = [ln.split("|")[2].strip() for ln in table]
     assert runs == ["Uppers"] * 5 + ["Base cabinets"]
     apply_discovered_rules(cabs, settings)
-    page = render_pages(job_from(cabs, settings, "Uppers"), date="October 24, 2026")[0].to_string()
+    page = render_pages(job_from(cabs, settings, "Uppers"), date="October 24, 2026")[1].to_string()
     assert page.index(">U1<") < page.index(">B1<", page.index("CABINETS"))
 
 

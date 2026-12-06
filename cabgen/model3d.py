@@ -136,8 +136,9 @@ def build_model(p: Params, layout: Layout) -> Model:
         add(f"Drawer stile {i}", (t, 0, r_bot), (w_in, stretch, t), '3/4" melamine')
 
     if p.has_toe_kick:
-        add("Toe kick plate", (t, p.toe_kick_recess, 0), (w_in, t, p.toe_kick_h),
-            '3/4" melamine')
+        if p.toe_kick_plate:
+            add("Toe kick plate", (t, p.toe_kick_recess, 0), (w_in, t, p.toe_kick_h),
+                '3/4" melamine')
         add("Toe kick stile, back", (t, gable_d - t, 0), (w_in, t, p.toe_kick_h),
             '3/4" melamine')
         if p.has_filler:

@@ -312,6 +312,7 @@ class Params:
     # --- style-driven -------------------------------------------------------
     has_counter: bool = True
     has_toe_kick: bool = True
+    toe_kick_plate: bool = True       # False: no kick face built on; a loose strip ships with the job
     drawers: int = 1
     doors: int = 2
     has_shelf: bool = False
