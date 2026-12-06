@@ -41,6 +41,16 @@
       "per": "drawer",
       "per_qty": 1,
       "note": "one pair per drawer box; shop standard (shop spec sheet)"
+    },
+    "hutch_screw": {
+      "mfr": "shop stock",
+      "model": "shop stock",
+      "desc": "#8 x 1-5/8\" cabinet screws, hutch bottom to the counter build-up (mounting; OPEN, confirm)",
+      "finish": "",
+      "unit": "ea",
+      "per": "hutch",
+      "per_qty": 0,
+      "note": "microwave hutch mounting, 2 per gable/divider line; attachment method not confirmed"
     }
   },
   "rules": {

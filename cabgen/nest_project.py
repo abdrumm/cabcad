@@ -82,6 +82,7 @@ CODE_MEANING = {
     "CT1-BU": "laminate build-up (F front, B back, L/R ends; 4\" perimeter, no joint strip)",
     "CT1-ST": "solid-surface build-up (4\" strip under the top; F front, B back, L/R ends; perimeter only)",
     "CT1-BS": "backsplash", "CT1-SS": "side splash",
+    "HU1-xx": "microwave hutch parts (GL/GR gables, TP top, BP bottom, D dividers, S shelves, BK back)",
 }
 
 
@@ -361,7 +362,8 @@ def project_pieces(cabs, grain: dict | None = None, extra=None) -> list[Piece]:
             continue
         for lab in labels:
             out.append(Piece(
-                label=lab, cabinet="Countertop", part=part.name, group=group_name(part),
+                label=lab, cabinet=(part.name.split(" / ")[0] if " / " in part.name else "Countertop"),
+                part=part.name.split(" / ", 1)[-1], group=group_name(part),
                 thk=part.thk, width=part.width, length=part.length,
                 grain=grain_for(part.material, grain),
             ))

@@ -313,6 +313,44 @@ def cmd_shelf(args: argparse.Namespace) -> int:
 
 
 
+def cmd_hutch(args: argparse.Namespace) -> int:
+    """Hutch 2D (PDF, PNG), parts list, STEP and 3D picture for a stand-alone microwave hutch."""
+    import json
+
+    from .hutch import Hutch, HutchError
+    from .hutch_sheet import write_hutch
+
+    try:
+        base: dict = json.loads(Path(args.spec).read_text(encoding="utf-8")) if args.spec else {}
+        given = dict(
+            bays=args.bays, bay_w=args.bay_w, rows=args.rows, height=args.height, depth=args.depth,
+            thick=args.thick, low_h=args.low_h, offset=args.offset, job=args.job, job_no=args.job_no,
+            client=args.client, rev=args.rev, location=args.location, line=args.line, address=args.address,
+            site_contact=args.site_contact, site_phone=args.site_phone,
+            finish_fronts=args.finish_fronts, finish_box=args.finish_box)
+        base.update({k: v for k, v in given.items() if v is not None})
+        if args.no_back:
+            base["back"] = False
+        if args.no_bottom:
+            base["bottom"] = False
+        if args.no_fin_l:
+            base["fin_l"] = False
+        if args.no_fin_r:
+            base["fin_r"] = False
+        if args.pl_inside:
+            base["pl_inside"] = True
+        h = Hutch.from_dict(base)
+        files = write_hutch(h, Path(args.out), args.stem)
+    except (HutchError, TypeError, OSError, RuntimeError) as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    for key in ("pdf", "png", "parts_md", "parts_csv", "step", "render"):
+        print(f"  {files[key]}")
+    for line in h.warnings():
+        print(f"  ! {line}")
+    return 0
+
+
 def cmd_ssquote(args: argparse.Namespace) -> int:
     """One-page solid-surface quote (PDF) plus the paste-ready text."""
     import json
@@ -559,6 +597,33 @@ def build_parser() -> argparse.ArgumentParser:
     sf.add_argument("--out", default="out/shelf")
     sf.add_argument("--stem", default=None, help="output file name stem (default <job no>-shelf)")
     sf.set_defaults(func=cmd_shelf)
+
+    hu = sub.add_parser("hutch", help="Hutch 2D drawing, parts list, STEP and 3D picture for a microwave hutch")
+    hu.add_argument("--bays", type=int, default=None, help="default 2")
+    hu.add_argument("--bay-w", type=float, default=None, help="width per bay, inches (default 28; overall = bays x this)")
+    hu.add_argument("--rows", type=int, default=None, help="openings high per bay (default 2)")
+    hu.add_argument("--height", type=float, default=None, help="overall height (default 33)")
+    hu.add_argument("--depth", type=float, default=None, help="front to back, back included (default 16, an assumption)")
+    hu.add_argument("--thick", type=float, default=None, help='gable, shelf and top thickness (default 3/4")')
+    hu.add_argument("--low-h", type=float, default=None, help="clear height of the lowest opening (default: equal split)")
+    hu.add_argument("--offset", type=float, default=None, help="left face, from the left end of the countertop")
+    hu.add_argument("--no-back", action="store_true", help="no full back (two 4 in back rails instead)")
+    hu.add_argument("--no-bottom", action="store_true", help="no bottom panel: the lower openings sit on the counter")
+    hu.add_argument("--no-fin-l", action="store_true", help="left end is hidden (not a finished end)")
+    hu.add_argument("--no-fin-r", action="store_true", help="right end is hidden (not a finished end)")
+    hu.add_argument("--pl-inside", action="store_true", help="PL on the inside faces too (default white melamine inside)")
+    hu.add_argument("--finish-fronts", default=None, help="finish id for the PL (the Doors and fronts finish)")
+    hu.add_argument("--finish-box", default=None, help="finish id for the inside melamine")
+    hu.add_argument("--job", default=None, help="project name on the sheet")
+    hu.add_argument("--job-no", default=None)
+    hu.add_argument("--client", default=None)
+    hu.add_argument("--rev", default=None)
+    hu.add_argument("--location", default=None)
+    _header_args(hu)
+    hu.add_argument("--spec", default=None, help="JSON of the same fields (a saved <stem>.json)")
+    hu.add_argument("--out", default="out/hutch")
+    hu.add_argument("--stem", default=None, help="output file name stem (default <job no>-hutch)")
+    hu.set_defaults(func=cmd_hutch)
 
     rd = sub.add_parser("render", help="client render (PNG) of a kitchen sheet, logo in the corner")
     rd.add_argument("sheet", help="kitchen CSV")

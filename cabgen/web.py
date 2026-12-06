@@ -328,6 +328,8 @@ def _tool_for(path: str) -> str:
     """Which tool a posted path belongs to (picks the job's default Line for it)."""
     if path.startswith("/shelf"):
         return "shelf"
+    if path.startswith("/hutch"):
+        return "hutch"
     if path.startswith("/ss"):
         return "ss"
     return "run"
@@ -357,6 +359,10 @@ def group_view(form: dict | None) -> dict:
         "counter_depth": "",
         "existing": "",
         "sink_x": "",
+        "hutch": "",
+        "hutch_over": "", "hutch_x": "", "hutch_bays": "2", "hutch_bay_w": "28", "hutch_rows": "2",
+        "hutch_h": "33", "hutch_depth": "16", "hutch_t": "0.75", "hutch_low_h": "", "hutch_back": "yes",
+        "hutch_bottom": "yes", "hutch_fl": "yes", "hutch_fr": "yes", "hutch_pl_in": "no",
     }
     view["uppers"]["handles"] = _posted_handles(form, "uh", len(view["uppers"]["widths"]))
     view["bases"]["handles"] = _posted_handles(form, "bh", len(view["bases"]["widths"]))
@@ -380,6 +386,11 @@ def group_view(form: dict | None) -> dict:
                 view[key] = str(form.get(key)).strip()
         if form.get("existing"):
             view["existing"] = str(form.get("existing")).strip()
+        for key in ("hutch", "hutch_over", "hutch_x", "hutch_bays", "hutch_bay_w", "hutch_rows", "hutch_h",
+                    "hutch_depth", "hutch_t", "hutch_low_h", "hutch_back", "hutch_bottom", "hutch_fl",
+                    "hutch_fr", "hutch_pl_in"):
+            if form.get(key) is not None and str(form.get(key)).strip() != "":
+                view[key] = str(form.get(key)).strip()
         if form.get("sink_x") is not None:
             view["sink_x"] = str(form.get("sink_x")).strip()
         for key in ("depth", "toe_kick_h", "toe_kick_recess", "counter_depth"):
@@ -1402,6 +1413,7 @@ The base run has one case depth, toe kick and countertop depth; the case height 
 </section>
 {_base_size_fields(view)}
 {_finish_fields(view)}
+{_hutch_run_block(view)}
 </div>
 <section class="wire" aria-label="Front view">
 <div class="wirehead"><span class="rowname">Front view</span><span class="optlabel">simple wireframe, to scale, updates as you change the form</span></div>
@@ -1789,6 +1801,177 @@ def _shelf_check(form: dict) -> dict:
             "flags": sheet_requirements(sh, pl), "warnings": pl.warnings + pl.notes}
 
 
+# --------------------------------------------------------------------------- microwave hutch (Dec 5, 2026)
+def hutch_view(form: dict | None) -> dict:
+    """Values for the Hutch page. Nothing posted yet: Brook's sketch (2 bays x 28", 33" tall, 2 high)."""
+    from .hutch import DEFAULT_BACK_THK, DEFAULT_BAY_W, DEFAULT_BAYS, DEFAULT_DEPTH, DEFAULT_HEIGHT, DEFAULT_ROWS
+    form = form or {}
+    g = lambda k, d="": str(form.get(k, d) if form.get(k) not in (None, "") else d)
+    return dict(
+        job=g("job"), client=g("client"), job_no=g("job_no"), rev=g("rev", "A"), location=g("location"),
+        item_id=g("item_id"), item_name=g("item_name"), _owned=g("_owned"),
+        line=g("line"), address=g("address"), site_contact=g("site_contact"), site_phone=g("site_phone"),
+        bays=g("bays", str(DEFAULT_BAYS)), bay_w=g("bay_w", f"{DEFAULT_BAY_W:g}"), rows=g("rows", str(DEFAULT_ROWS)),
+        height=g("height", f"{DEFAULT_HEIGHT:g}"), depth=g("depth", f"{DEFAULT_DEPTH:g}"),
+        thick=g("thick", "0.75"), back_thk=g("back_thk", f"{DEFAULT_BACK_THK:g}"), low_h=g("low_h"),
+        offset=g("offset", "0"), back=g("back", "yes"), bottom=g("bottom", "yes"), fin_l=g("fin_l", "yes"),
+        fin_r=g("fin_r", "yes"), pl_inside=g("pl_inside", "no"),
+        finish_fronts=g("finish_fronts"), finish_box=g("finish_box"))
+
+
+def _yn(name: str, current: str, label: str) -> str:
+    h = html.escape
+    return (f'<select id="{name}" name="{name}" aria-label="{h(label)}">'
+            + "".join(f'<option value="{v}"{" selected" if v == current else ""}>{t}</option>'
+                      for v, t in (("yes", "Yes"), ("no", "No"))) + "</select>")
+
+
+HUTCH_JS = r"""<script>
+(function () {
+  const f = document.getElementById('hutchform'), out = document.getElementById('hutchplan');
+  let timer = null;
+  async function check() {
+    try {
+      const r = await fetch('/hutch-check', {method: 'POST', body: new URLSearchParams(new FormData(f))});
+      const d = await r.json();
+      out.hidden = false;
+      if (d.error) { out.className = 'warn'; out.textContent = d.error; return; }
+      out.className = '';
+      out.innerHTML = '<b>' + d.openings + '</b> openings, each <b>' + d.clear_w + ' wide x ' + d.heights.join(', ') +
+        ' high</b> clear (lowest first). Overall <b>' + d.size + '</b>.';
+      for (const t of d.warnings) { const p = document.createElement('p'); p.className = 'warn'; p.textContent = t; out.appendChild(p); }
+    } catch (e) { out.hidden = true; }
+  }
+  f.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(check, 250); });
+  f.addEventListener('change', () => { clearTimeout(timer); timer = setTimeout(check, 250); });
+  check();
+})();
+</script>"""
+
+
+HUTCH_RUN_NAMES = {"bays": "hutch_bays", "bay_w": "hutch_bay_w", "rows": "hutch_rows", "height": "hutch_h",
+                   "depth": "hutch_depth", "thick": "hutch_t", "low_h": "hutch_low_h", "back": "hutch_back",
+                   "bottom": "hutch_bottom", "fin_l": "hutch_fl", "fin_r": "hutch_fr", "pl_inside": "hutch_pl_in"}
+
+
+def _hutch_size_fields(view: dict, names: dict | None = None) -> str:
+    """The hutch's own options (shared by the Hutch page and the run form's hutch block).
+    `names` maps a field to its posted name (the run form prefixes them with hutch_)."""
+    h = html.escape
+    nm = lambda k: (names or {}).get(k, k)
+    num = lambda name, label, unit, hint="", ph="": (
+        f'<div class="opt"><span class="optlabel">{h(label)}</span><div class="w"><input type="number" id="{nm(name)}" '
+        f'name="{nm(name)}" min="0" max="300" step="0.0625" value="{h(view[name])}" aria-label="{h(label)}" '
+        f'title="{h(hint)}" placeholder="{h(ph)}"><span>{h(unit)}</span></div></div>')
+    return (
+        num("bays", "Bays", "", "Openings wide; one microwave per opening") +
+        num("bay_w", "Bay width", "in", "Overall width = bays x this, outside to outside (sketch: 28)") +
+        num("rows", "Openings high", "", "Per bay (sketch: 2, an upper and a lower)") +
+        num("height", "Overall height", "in", "Hutch only, not the counter (sketch: 33)") +
+        num("depth", "Depth", "in", "Front to back, back included. ASSUMPTION: the sketch has no depth", "16") +
+        num("thick", "Shelf / gable", "in", "Case thickness. Shelves over 36 in clear need 1 in") +
+        num("low_h", "Lowest opening", "in", "Clear height of the lowest opening; blank = equal split", "equal"))
+
+
+def _hutch_option_fields(view: dict, names: dict | None = None) -> str:
+    nm = lambda k: (names or {}).get(k, k)
+    return (
+        f'<div class="opt"><span class="optlabel">Full back</span>{_yn(nm("back"), view["back"], "Full back")}</div>'
+        f'<div class="opt"><span class="optlabel">Bottom panel</span>{_yn(nm("bottom"), view["bottom"], "Bottom panel")}'
+        '<span class="muted">no = lower openings sit on the counter</span></div>'
+        f'<div class="opt"><span class="optlabel">Finished left end</span>{_yn(nm("fin_l"), view["fin_l"], "Finished left end")}</div>'
+        f'<div class="opt"><span class="optlabel">Finished right end</span>{_yn(nm("fin_r"), view["fin_r"], "Finished right end")}</div>'
+        f'<div class="opt"><span class="optlabel">PL inside too</span>{_yn(nm("pl_inside"), view["pl_inside"], "PL inside")}'
+        '<span class="muted">no = white melamine inside</span></div>')
+
+
+def _hutch_form(view: dict, error: str = "") -> str:
+    h = html.escape
+    err = f'<p class="warn">{h(error)}</p>' if error else ""
+    return f"""{RUN_CSS}
+<form method="post" action="/hutch-2d" class="cc shelfform" id="hutchform" data-tool="hutch" data-path="/hutch">
+<input type="hidden" name="item_id" value="{h(view['item_id'])}"><input type="hidden" name="_owned" value="{h(view['_owned'])}">
+<header class="bar">
+<div class="brand">CabCad<span class="muted">microwave hutch</span></div>
+<div class="actions">
+<button type="submit" formaction="/hutch-2d" formtarget="_blank" title="One 11x17 page: front view with the clear openings, side section, parts, hardware, notes">Hutch 2D</button>
+<button type="submit" class="ghost" formaction="/hutch-parts" formtarget="_blank" title="Cut list, takeoff, hardware and packing list, and the assumptions still open">Parts list</button>
+<button type="submit" class="ghost" formaction="/hutch-render" formtarget="_blank" title="Picture of the hutch on a countertop stub">3D picture</button>
+<button type="submit" class="ghost" formaction="/hutch-step" title="STEP file of the hutch panels for Omacad or any CAD program">STEP</button>
+</div>
+</header>
+<section class="jobline" aria-label="Job">
+<label>Project<input type="text" name="job" value="{h(view['job'])}" placeholder="Major Tool Office Remodel"{_own(view)}></label>
+<label>Client<input type="text" name="client" value="{h(view['client'])}" placeholder="Client name"{_own(view)}></label>
+<label class="sm">Job no.<input type="text" name="job_no" value="{h(view['job_no'])}"{_own(view)}></label>
+<label class="sm">Rev<input type="text" name="rev" value="{h(view['rev'])}"{_own(view)}></label>
+{jobheader.form_fields_html(view, _own(view))}
+<label>Location<input type="text" name="location" value="{h(view['location'])}" placeholder="1st floor office"></label>
+<label>Item<input type="text" name="item_name" value="{h(view['item_name'])}" placeholder="Microwave hutch"></label>
+</section>
+{err}
+<section class="opts" aria-label="Size">{_hutch_size_fields(view)}</section>
+<section class="opts" aria-label="Build">{_hutch_option_fields(view)}
+<div class="opt"><span class="optlabel">Left face from the left end of the top</span><div class="w"><input type="number" name="offset" min="0" max="600" step="0.0625" value="{h(view['offset'])}"><span>in</span></div></div></section>
+<section class="opts fin" aria-label="Finish">
+<div class="opt"><span class="optlabel">PL (doors and fronts)</span>{_finish_select("finish_fronts", view["finish_fronts"], ("laminate",))}</div>
+<div class="opt"><span class="optlabel">Inside (box)</span>{_finish_select("finish_box", view["finish_box"], ("laminate",))}</div>
+</section>
+<div id="hutchplan" hidden></div>
+<p class="foot">3/4" melamine case, white inside, PL outside, fixed center shelves, applied 1/2" back. Microwaves by others. Depth, opening heights, bottom panel, back material and the attachment are assumptions to confirm (see the Parts list). In a kitchen run, use the Microwave hutch block on the Kitchen run page to put it on the counter. The PDFs are saved in out/hutch/ beside the form.</p>
+</form>
+{HUTCH_JS}"""
+
+
+def _hutch_run_block(view: dict) -> str:
+    """The run form's 'Microwave hutch on the counter' block. Off by default."""
+    h = html.escape
+    hv = hutch_view({field: view.get(post, "") for field, post in HUTCH_RUN_NAMES.items()})
+    on = view.get("hutch") in ("1", "yes", "true", "on")
+    return f"""<details class="opts hutchbox" aria-label="Microwave hutch"{' open' if on else ''}>
+<summary><span class="optlabel">Microwave hutch on the counter</span></summary>
+<div class="check"><input type="checkbox" id="hutch" name="hutch" value="1"{' checked' if on else ''}><label for="hutch">Put a hutch on the countertop (microwaves by others)</label></div>
+<div class="opt"><span class="optlabel">Over bases</span><input type="text" class="cnt" name="hutch_over" value="{h(view.get('hutch_over', ''))}" placeholder="3,4" aria-label="Over bases" title="Base numbers left to right, e.g. 3,4. Sets the left face and the bay width from those bases"></div>
+<div class="opt"><span class="optlabel">or left face from the left end of the top</span><div class="w"><input type="number" name="hutch_x" min="0" max="600" step="0.0625" value="{h(view.get('hutch_x', ''))}" placeholder="0"><span>in</span></div></div>
+{_hutch_size_fields(hv, HUTCH_RUN_NAMES)}
+{_hutch_option_fields(hv, HUTCH_RUN_NAMES)}
+<p class="muted">The PL is the Doors and fronts finish above. Carpenter 2D gets a Hutch page; the cut list and nest get the hutch parts; the front elevation, plan and 3D views show it.</p>
+</details>"""
+
+
+def _handle_hutch(form: dict, out_dir: Path, what: str) -> tuple[bytes | None, str, str, str]:
+    """what: '2d' (PDF), 'parts' (markdown), 'step' (STEP solids) or 'render' (PNG).
+    Returns (body, content type, error page, download file name)."""
+    from .hutch import Hutch, HutchError, form_dict
+    from .hutch_sheet import _slug, write_hutch
+
+    view = hutch_view(form)
+    try:
+        h = Hutch.from_dict(form_dict(form))
+        stem = f"{_slug(h.job_no or h.job or 'hutch')}-{_slug(form.get('item_name') or 'hutch').lower()}"
+        files = write_hutch(h, out_dir / "hutch", stem=stem)
+    except (HutchError, RuntimeError, OSError) as exc:
+        return None, "", _hutch_form(view, error=str(exc)), ""
+    if what == "2d":
+        return files["pdf"].read_bytes(), "application/pdf", "", ""
+    if what == "step":
+        return files["step"].read_bytes(), "model/step", "", files["step"].name
+    if what == "render":
+        return files["render"].read_bytes(), "image/png", "", ""
+    return files["parts_md"].read_bytes(), "text/plain; charset=utf-8", "", ""
+
+
+def _hutch_check(form: dict) -> dict:
+    from .hutch import Hutch, HutchError, form_dict
+    from .units import fmt_in
+    try:
+        h = Hutch.from_dict(form_dict(form))
+    except HutchError as exc:
+        return {"error": str(exc)}
+    return {"openings": h.openings, "clear_w": fmt_in(h.clear_w), "heights": [fmt_in(v) for v in h.row_heights()],
+            "size": h.size_text(), "warnings": h.warnings()}
+
+
 def _handle_photo(form: dict, out_dir: Path) -> tuple[bytes | None, str]:
     """Photorealistic still. Only this button starts it. A repeat of the same design is cached."""
     from .client_sheet import load_job
@@ -2090,7 +2273,7 @@ def _make_handler(out_dir: Path, host: str = "127.0.0.1", port: int = 8777):
                 js.set_current(None)
                 self._redirect("/jobs")
                 return
-            if path in ("/run", "/shelf", "/ss"):
+            if path in ("/run", "/shelf", "/ss", "/hutch"):
                 cur = js.current()
                 item = next((i for i in (cur or {}).get("items", []) if i["id"] == arg("item")), None)
                 data = (item or {}).get("data")
@@ -2100,12 +2283,15 @@ def _make_handler(out_dir: Path, host: str = "127.0.0.1", port: int = 8777):
                 elif path == "/shelf":
                     view = shelf_view(data if data else None)
                     page = _shelf_form
+                elif path == "/hutch":
+                    view = hutch_view(data if data else None)
+                    page = _hutch_form
                 else:
                     from .ssquote import ss_view
                     from .web_ss import ss_form
                     view = ss_view(data if data else None)
                     page = lambda v: ss_form(v, run_css=RUN_CSS, pills=_pills, own=_own)
-                _open_view(view, cur, item, {"/run": "run", "/shelf": "shelf", "/ss": "ss"}[path])
+                _open_view(view, cur, item, {"/run": "run", "/shelf": "shelf", "/ss": "ss", "/hutch": "hutch"}[path])
                 self._item = item["id"] if item else ""
                 self._page(page(view))
                 return
@@ -2230,6 +2416,18 @@ def _make_handler(out_dir: Path, host: str = "127.0.0.1", port: int = 8777):
                     self._page(page)
                 else:
                     self._send(body, ctype, filename=fname)
+                return
+            if path in ("/hutch-2d", "/hutch-parts", "/hutch-step", "/hutch-render"):
+                what = {"/hutch-2d": "2d", "/hutch-parts": "parts", "/hutch-step": "step",
+                        "/hutch-render": "render"}[path]
+                body, ctype, page, fname = _handle_hutch(form, out_dir, what)
+                if body is None:
+                    self._page(page)
+                else:
+                    self._send(body, ctype, filename=fname)
+                return
+            if path == "/hutch-check":
+                self._send(json.dumps(_hutch_check(form)).encode("utf-8"), "application/json")
                 return
             if path in ("/ss-2d", "/ss-text"):
                 from .web_ss import handle_ss

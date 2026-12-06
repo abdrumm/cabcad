@@ -580,6 +580,32 @@ Brook: "can you generate the 2d drawings for a quote for solid surface (2) count
 - **260709 item "Solid surface tops":** (1) Top A 102" x 25" x 1-1/2", finished ends Left and Right, 102" x 4" backsplash, undermount sink, centerline 19" from the left end (1" overhang + half of the 36" sink base), with the note above; (1) Top B 98" x 25" x 1-1/2", right end finished, 98" x 4" backsplash, no sink. Finish unchosen.
 - Tests: `tests/test_ssquote.py` (14): the two 260709 tops, quote text, no cabinet/overhang words, the sheet contents, form round trip, the form page, validation, the midgrade note, PDF and text through the handlers, CLI.
 
+### 9.15 Microwave hutch (`hutch.py`, `hutch_sheet.py`, `hutch3d.py`; Dec 5, 2026). BUILT on branch `microwave-hutch`, not merged
+
+Brook's sketch (Design & Build, Major Tool office remodel, old Archie quote 260524): four 28" bases in a row, a countertop across all four, and on the counter over the right two bases a hutch 2 bays x 28" = 56" wide, 33" tall, with four microwave openings (2 wide x 2 high, an upper and a lower in each bay, center shelf), full back, PL finish. Microwaves are by others and are never on the hardware list. More detail is coming from Brook, so every unstated number below is an assumption.
+
+- **Parameters (defaults):** bays 2, bay width 28" (overall = bays x bay width, outside to outside), openings high 2, overall height 33", depth 16", full back yes (1/2" melamine), shelf/gable thickness 3/4", bottom panel yes, finished left/right end yes/yes, PL inside no (white melamine inside), lowest opening height blank (equal split), left-face offset from the left end of the top 0, "over bases" (kitchen run only, e.g. `3,4`: sets the left face and the bay width from those bases), PL and box finish picks (the existing Doors and fronts and Box finish dropdowns).
+- **Build:** gables full height, top and bottom between the gables, fixed center shelves and dividers (equal clear bays), applied back over the back edges. No back: two 4" back rails instead. Shelves or bays over 36" clear and under 1" thick give the shop-profile warning (it is not changed automatically).
+- **PL:** top face, outside face of a finished end, PL edge band on the front edges of the shell (gables, top, bottom); shelves and dividers get white 1 mm band and white melamine faces unless "PL inside". Part labels `HU1-GL, GR, TP, BP, D1.., S1.., BK, R1..`.
+- **Kitchen run hook:** `# hutch=1` plus `# hutch_*` lines in the run CSV (`hutch_over, hutch_x, hutch_bays, hutch_bay_w, hutch_rows, hutch_h, hutch_depth, hutch_back, hutch_t, hutch_bottom, hutch_fl, hutch_fr, hutch_pl_in, hutch_low_h`). The run form has a "Microwave hutch on the counter" block. The hutch sits on the countertop (or the base tops with no counter), back against the 4" backsplash. `scene_of` adds its boxes (front elevation, plan, 3D, Omacad, AR) and cut-list parts; `write_kitchen` nests its panels and writes `<stem>-hutch.md`; the Carpenter 2D PDF gets a Hutch 2D page after the countertop page; page 1 shows MW marks and the hutch dimensions; the HARDWARE table gets the mounting screws.
+- **Stand-alone:** menu link "Hutch" (`/hutch`, saved with jobs like the Shelf, own Line on the job page), buttons Hutch 2D, Parts list, 3D picture, STEP; CLI `python3 -m cabgen.cli hutch ...`. Files: `<job>-hutch-2d.pdf/.png`, `-parts.md/.csv`, `.json`, `.step`, `-3d.png`. PNGs are rasterized from the vector PDF; all type is 8 pt or larger; the job header is in the title block.
+- **Hardware:** no doors or drawers, so no hinges, pulls or slides. One line from `shop_profile.json` (`hardware.hutch_screw`, mounting screws, qty 2 per gable/divider line), marked confirm.
+- **Not built:** a hutch in the live wireframe on `/run` (the cut list does show it); doors on the hutch; adjustable shelves; a hutch on an upper run.
+
+**OPEN: assumptions Brook must confirm**
+
+1. OPEN: depth 16" (front to back, back included). The sketch has no depth.
+2. OPEN: opening heights: equal split of the 33" after a 3/4" top, bottom and center shelf = 15 3/8" clear each. Microwave sizes are not on the sketch.
+3. OPEN: bottom panel on (the hutch is a box screwed to the counter). Off: the lower openings sit on the countertop.
+4. OPEN: back is 1/2" melamine applied over the back edges (shop standard), white.
+5. OPEN: attachment: screws up through the counter build-up into the bottom panel and through the back into the wall. Mounting screws are marked confirm.
+6. OPEN: finish split: PL outside and on the top, white melamine inside; PL front edge band on the shell.
+7. OPEN: the hutch stands in front of the 4" backsplash (the splash is left behind it). Side splash at a wall end can touch a flush hutch end.
+8. OPEN: the sketch says 34" to the top of the counter; CabCad's rule is 33 1/2" finished. The demo uses 33 1/2".
+9. OPEN: which ends are finished (default both) and the run's wall ends: not on the sketch.
+
+**Try it:** open `/hutch`, press Hutch 2D; on `/run`, open the Microwave hutch block, tick the box, "Over bases" 3,4, press Carpenter 2D.
+
 ## 9.1 Printed type (Dec 5, 2026, Brook t855u)
 
 - **Minimum printed text size**, measured at the final placed scale on the page (after a drawing is fitted into a sheet or a packet, not before): **8 pt** for dimensions, labels, and notes; **7 pt absolute floor** for table fine print (column heads, and nothing smaller); titles 11–12 pt. Constants live in `cabgen/type.py` (`MIN_TEXT_PT`, `MIN_TEXT_FINE_PT`, `TITLE_PT`, `SHEET_TITLE_PT`).

@@ -81,6 +81,7 @@ class Job:
     codes: dict
     filler: tuple[float, float] | None   # (x0, x1) of the base filler
     counter: object = None               # cabgen.counter.Counter or None
+    hutch: object = None                 # cabgen.hutch.Placed or None (microwave hutch on the counter)
 
     @property
     def bases(self):
@@ -169,6 +170,8 @@ def job_from(cabs, settings: dict, name: str) -> Job:
     from .counter import build_counter
     boxes, _holes, _parts = scene_of(cabs, settings)
     counter = build_counter(cabs, settings)
+    from .hutch import build_hutch
+    hutch = build_hutch(cabs, settings, counter)
     keep = [b for b in boxes if "Drawer box" not in b.name and "/ Shelf" not in b.name
             and "Spacer board" not in b.name]
     keep = join_counter_pieces(keep)
@@ -185,7 +188,7 @@ def job_from(cabs, settings: dict, name: str) -> Job:
             else:
                 x0 = max(c.x + c.params.width for c in bases)
                 filler = (x0, x0 + facts["filler"])
-    return Job(name, cabs, settings, keep, cabinet_codes(cabs), filler, counter)
+    return Job(name, cabs, settings, keep, cabinet_codes(cabs), filler, counter, hutch)
 
 
 # The colours in use. The defaults are the drawing palette above; a job's finish picks
@@ -299,6 +302,9 @@ def elevation_scale_words(job: Job, bw: float, bh: float) -> str:
     x0 = min(s[0] for s in spans)
     x1 = max(s[1] for s in spans)
     top = max(c.z + c.params.height for c in job.cabs)
+    if job.hutch:
+        top = max(top, job.hutch.top_z + 0.9)
+        x0, x1 = min(x0, job.hutch.x), max(x1, job.hutch.x1)
     _s, words = _scale(x1 - x0, top, bw - 2.6, bh - 2.2)
     return words
 
@@ -310,6 +316,9 @@ def front_elevation(svg: Svg, job: Job, box) -> None:
     x0 = min(s[0] for s in spans)
     x1 = max(s[1] for s in spans)
     top = max(c.z + c.params.height for c in job.cabs)
+    if job.hutch:
+        top = max(top, job.hutch.top_z + 0.9)      # room for the hutch width dimension
+        x0, x1 = min(x0, job.hutch.x), max(x1, job.hutch.x1)
     s, _words = _scale(x1 - x0, top, bw - 2.6, bh - 2.2)
     existing = existing_run(job.cabs)
     title = "EXISTING CABINETS" if existing else "FRONT ELEVATION"
@@ -348,6 +357,9 @@ def front_elevation(svg: Svg, job: Job, box) -> None:
         svg.text(X(fx + fw / 2), floor + 0.24, "F", size=0.15, anchor="middle",
                  weight="bold", fill=INK)
     _swing_marks(svg, job.boxes, X, Z)
+    if job.hutch:
+        from .hutch_sheet import elevation_marks
+        elevation_marks(svg, job.hutch, X, Z, s)
 
     # tags
     for c in job.cabs:
@@ -400,6 +412,9 @@ def front_elevation(svg: Svg, job: Job, box) -> None:
     if job.bases:
         bh_ = job.counter.top_z if job.counter else max(c.params.height for c in job.bases)
         _vdim(svg, xr, Z(0), Z(bh_), fmt_in(bh_), size=0.12)
+        if job.hutch:
+            _vdim(svg, xr, Z(bh_), Z(job.hutch.top_z), fmt_in(job.hutch.hutch.height), size=0.12)
+            _vdim(svg, xr + 0.4, Z(0), Z(job.hutch.top_z), "to top of hutch " + fmt_in(job.hutch.top_z), size=0.12)
     if job.uppers:
         ub = min(c.z for c in job.uppers)
         ut = max(c.z + c.params.height for c in job.uppers)
@@ -453,6 +468,12 @@ def plan_view(svg: Svg, job: Job, box) -> None:
                      anchor="middle", weight="bold", fill=INK)
         svg.text(X(ct.x0 + ct.length / 2), Y(ct.y_back - ct.depth * 0.62), f"{ct.code} countertop",
                  size=typ.MIN_TEXT, anchor="middle", fill=DIM)
+    if job.hutch:
+        hp = job.hutch
+        svg.rect(X(hp.x), Y(hp.y + hp.hutch.depth), hp.hutch.width * s, hp.hutch.depth * s, fill="none",
+                 stroke=INK, sw=0.012, dash="0.1,0.05")
+        svg.text(X(hp.x + hp.hutch.width / 2), Y(hp.y + hp.hutch.depth * 0.5) + 0.2, "HU1 hutch above",
+                 size=typ.MIN_TEXT, anchor="middle", weight="bold", fill=INK)
     for c in job.uppers:
         p = c.params
         svg.rect(X(c.x), Y(c.y + p.depth), p.width * s, p.depth * s, fill="none", stroke=SOFT,
@@ -655,6 +676,10 @@ def schedule(svg: Svg, job: Job, box) -> None:
         ct = job.counter
         rows.append((ct.code, "Countertop, " + ("laminate" if ct.kind == "laminate" else "solid surface"),
                      fmt_in(ct.length), fmt_in(EDGE_T), fmt_in(ct.depth)))
+    if job.hutch:
+        hh = job.hutch.hutch
+        rows.append(("HU1", f"Microwave hutch, {hh.bays} x {hh.rows} openings (MW by others)",
+                     fmt_in(hh.width), fmt_in(hh.height), fmt_in(hh.depth)))
     room = bh - 0.34
     if len(rows) * 0.125 <= room and bw >= 5.3:
         depth_x = bw - 0.85
@@ -770,7 +795,7 @@ def _identity_block(svg: Svg, job: Job, date: str, drawing: str, page: str,
         ("REV", st.get("rev") or "—"),
         ("SHEET", sheet),
         ("SCALE", scale or "per view"),
-        ("QTY", cabinets or f"{nb + nu} ({nb} base, {nu} upper)"),
+        ("QTY", cabinets or f"{nb + nu} ({nb} base, {nu} upper)" + (", 1 hutch" if job.hutch else "")),
         st.get("block_last") or ("COUNTER", kind),
     ]
     hv = jh.from_settings(st, raw)
@@ -1220,11 +1245,14 @@ def render_pages(job: Job, date: str | None = None) -> list[Svg]:
 def _render_pages(job: Job, date: str | None = None) -> list[Svg]:
     date = date or _dt.date.today().strftime("%B %-d, %Y")
     groups = style_groups(job)
-    extra = 1 if job.counter else 0
+    extra = (1 if job.counter else 0) + (1 if job.hutch else 0)
     total = 1 + extra + len(groups)
     pages = [_render(job, date, page=f"1 of {total}")]
     if job.counter:
-        pages.append(counter_page(job, date, f"2 of {total}"))
+        pages.append(counter_page(job, date, f"{len(pages) + 1} of {total}"))
+    if job.hutch:
+        from .hutch_sheet import job_page as hutch_job_page
+        pages.append(hutch_job_page(job, date, f"{len(pages) + 1} of {total}"))
     for i, (style, cabs) in enumerate(groups, start=2 + extra):
         pages.append(detail_page(job, style, cabs, date, f"{i} of {total}"))
     return pages
@@ -1285,16 +1313,24 @@ def _render(job: Job, date: str | None = None, page: str = "") -> Svg:
     rx = sched_x
     rw = PAGE_W - M - 0.06 - rx
     rh = block_y - 0.08 - cy
-    hl = kitchen_hardware(job.cabs)
+    hl = job_hardware(job)
     if hl:
-        iso_view(svg, job, (rx, cy, rw, rh * 0.42))
-        end_view(svg, job, (rx, cy + rh * 0.44, rw, rh * 0.30))
-        _hardware_block(svg, hl, rx, cy + rh * 0.76, min(rw, 7.0), rh * 0.24, "HARDWARE (whole job)")
+        many = len(hl) > 3
+        iso_view(svg, job, (rx, cy, rw, rh * (0.36 if many else 0.42)))
+        end_view(svg, job, (rx, cy + rh * (0.37 if many else 0.44), rw, rh * (0.30 if many else 0.30)))
+        k = 0.69 if many else 0.76
+        _hardware_block(svg, hl, rx, cy + rh * k, min(rw, 7.0), rh * (1 - k), "HARDWARE (whole job)")
     else:
         iso_view(svg, job, (rx, cy, rw, rh * 0.55))
         end_view(svg, job, (rx, cy + rh * 0.58, rw, rh * 0.40))
     schedule(svg, job, (sched_x, block_y, SCHED_W, BLOCK_H))
     return svg
+
+
+def job_hardware(job: Job) -> list[dict]:
+    """HARDWARE for the whole job: the cabinets, then the microwave hutch's mounting screws."""
+    from .hutch import hardware_lines
+    return kitchen_hardware(job.cabs) + (hardware_lines(job.hutch.hutch) if job.hutch else [])
 
 
 def _hardware_block(svg: Svg, lines: list, x: float, y: float, w: float, h: float, title: str) -> None:

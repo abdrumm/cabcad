@@ -137,7 +137,10 @@ def load_kitchen(path: Path) -> tuple[dict, list[dict]]:
                     settings[key] = _float(value, f"{path.name} {key}")
                 elif key in ("base_walls", "filler_side", "counter", "splash_left", "splash_right",
                              "job", "client", "job_no", "rev", "line", "address", "site_contact", "site_phone",
-                             "finish_fronts", "finish_box", "finish_counter", "existing"):
+                             "finish_fronts", "finish_box", "finish_counter", "existing",
+                             "hutch", "hutch_bays", "hutch_bay_w", "hutch_rows", "hutch_h", "hutch_depth",
+                             "hutch_back", "hutch_t", "hutch_bottom", "hutch_fl", "hutch_fr", "hutch_pl_in",
+                             "hutch_low_h", "hutch_x", "hutch_over"):
                     settings[key] = value
             continue
         body.append(raw)
@@ -282,6 +285,12 @@ def scene_of(cabs: list[Cab], settings: dict | None = None) -> tuple[list[Box], 
             boxes += counter.boxes
             for part, _labels in counter.parts():
                 parts.append(replace(part, name=f"Countertop / {part.name}"))
+        from .hutch import build_hutch
+        placed = build_hutch(cabs, settings, counter)
+        if placed:
+            boxes += placed.boxes()
+            for part, _labels in placed.parts():
+                parts.append(part)
     return boxes, holes, parts
 
 
@@ -355,6 +364,18 @@ def layout_text(cabs: list[Cab], settings: dict) -> str:
         if sizes:
             lines.append("Base run: " + ", ".join(sizes) + ". "
                          "The case height is 33-1/2\" finished minus the countertop build.")
+        lines.append("")
+    _placed = None
+    if settings.get("hutch"):
+        from .counter import build_counter as _bc
+        from .hutch import build_hutch as _bh
+        _placed = _bh(cabs, settings, _bc(cabs, settings))
+    if _placed:
+        hh = _placed.hutch
+        lines.append(f"Microwave hutch on the counter: {hh.size_text()}, {hh.bays} bay(s) x {hh.rows} high, "
+                     f"left face {fmt_in(_placed.x)} from the left end, underside at {fmt_in(_placed.z)}. "
+                     "Microwaves by others.")
+        lines.extend(f"- {n}" for n in _placed.notes)
         lines.append("")
     lines += [
         "| Name | Run | Style | Width | Height | Depth | X | Y | Z |",
@@ -510,7 +531,10 @@ def apply_discovered_rules(cabs: list[Cab], settings: dict) -> None:
 
 
 # Job facts and finish picks that ride along in the CSV as "# key=value" lines.
-JOB_TEXT_KEYS = ("job", "client", "job_no", "rev", "line", "address", "site_contact", "site_phone", "finish_fronts", "finish_box", "finish_counter")
+JOB_TEXT_KEYS = ("job", "client", "job_no", "rev", "line", "address", "site_contact", "site_phone", "finish_fronts", "finish_box", "finish_counter",
+                 "hutch", "hutch_bays", "hutch_bay_w", "hutch_rows", "hutch_h", "hutch_depth", "hutch_back",
+                 "hutch_t", "hutch_bottom", "hutch_fl", "hutch_fr", "hutch_pl_in", "hutch_low_h", "hutch_x",
+                 "hutch_over")
 
 
 def group_sheet(cabinets: list[dict], settings: dict | None = None) -> str:
@@ -588,6 +612,8 @@ def group_settings(form: dict) -> dict:
         raw = " ".join(str(form.get(key) or "").split())[:80]   # one line, no newlines
         if raw:
             text[key] = raw
+    if not truthy(text.get("hutch")):
+        text = {k: v for k, v in text.items() if not k.startswith("hutch")}
     base_depth = _base_size(form.get("depth"), "base case depth", 10.0, 36.0) or BASE_DEPTH
     counter_depth = _base_size(form.get("counter_depth"),
                                "countertop depth from the wall", 10.0, 48.0)
@@ -616,6 +642,12 @@ def group_settings(form: dict) -> dict:
     sink_raw = str(form.get("sink_x") or "").strip()
     if sink_raw:
         out["sink_x"] = _float(sink_raw, "sink centerline")
+    if out.get("hutch"):
+        from .hutch import HutchError, from_settings
+        try:
+            from_settings(out)
+        except HutchError as exc:
+            raise KitchenError(str(exc)) from None
     return out
 
 
@@ -762,6 +794,8 @@ def write_kitchen(sheet: Path, out_dir: Path, name: str, show: bool,
             f"no shop cut list or nest\n  {out_dir / f'{stem}-layout.md'}{extra}"
         )
     boxes, holes, parts = scene_of(shop, settings)
+    from .hutch import build_hutch
+    hutch_placed = build_hutch(shop, settings, counter)
     from .finishes import paint_boxes
     paint_boxes(boxes, settings)
     from .nest_project import KERF, SHEET_L, SHEET_W, NestError, nest_project, write_project_nest
@@ -769,7 +803,7 @@ def write_kitchen(sheet: Path, out_dir: Path, name: str, show: bool,
     try:
         groups = nest_project(shop, float(settings.get("sheet_w", SHEET_W)),
                               float(settings.get("sheet_l", SHEET_L)), kerf,
-                              extra=counter.parts() if counter else None)
+                              extra=(counter.parts() if counter else []) + (hutch_placed.parts() if hutch_placed else []))
     except NestError as exc:
         extra = "".join(f"\n! {w}" for w in door_warns)
         return False, f"nesting: {exc}{extra}"
@@ -781,6 +815,14 @@ def write_kitchen(sheet: Path, out_dir: Path, name: str, show: bool,
         nest_files.append(counter_path)
     elif counter_path.exists():
         counter_path.unlink()
+    hutch_path = out_dir / f"{stem}-hutch.md"
+    if hutch_placed:
+        from .hutch import parts_md as hutch_md
+        hutch_path.write_text(hutch_md(hutch_placed.hutch, header=jh.header_md(
+            **jh.from_settings(settings, settings.get("job") or ""))), encoding="utf-8")
+        nest_files.append(hutch_path)
+    elif hutch_path.exists():
+        hutch_path.unlink()
     (out_dir / f"{stem}-cutlist.csv").write_text(to_csv(parts), encoding="utf-8")
     model = out_dir / f"{stem}.omacad"
     from .omacad_export import export_scene

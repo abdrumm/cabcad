@@ -26,7 +26,7 @@ import shutil
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-TOOLS = {"run": "Kitchen run", "ss": "Solid surface quote", "shelf": "Shelf"}
+TOOLS = {"run": "Kitchen run", "ss": "Solid surface quote", "shelf": "Shelf", "hutch": "Microwave hutch"}
 IDENTITY_KEYS = ("job_no", "client", "job", "rev", "_owned",
                  "address", "site_contact", "site_phone")      # the form fields the open job owns
 LINE_TOOLS = tuple(TOOLS)                       # each tool can carry its own Line (QuickBase WO number)
@@ -301,7 +301,9 @@ def csv_to_form(path: Path) -> tuple[dict, list[str]]:
         if settings.get(key) is not None:
             form[fkey] = f"{settings[key]:g}" if isinstance(settings[key], float) else str(settings[key])
     for key in ("job", "client", "job_no", "rev", "line", "address", "site_contact", "site_phone",
-                "finish_fronts", "finish_box", "finish_counter"):
+                "finish_fronts", "finish_box", "finish_counter", "hutch", "hutch_bays", "hutch_bay_w",
+                "hutch_rows", "hutch_h", "hutch_depth", "hutch_back", "hutch_t", "hutch_bottom", "hutch_fl",
+                "hutch_fr", "hutch_pl_in", "hutch_low_h", "hutch_x", "hutch_over"):
         if settings.get(key):
             form[key] = str(settings[key])
     counts = {"base": 0, "upper": 0}
