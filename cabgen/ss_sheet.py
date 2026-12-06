@@ -266,17 +266,20 @@ def _slug(text: str) -> str:
 
 
 def write_quote(q: SSQuote, out_dir: Path, stem: str | None = None, png: bool = False,
-                date: str | None = None) -> dict:
+                date: str | None = None, suffix: str = "-2d") -> dict:
     """Quote PDF (+ svg, optional png), the paste-ready text, and the inputs (json)."""
     q = q.checked()
     stem = stem or f"{_slug(q.job_no or q.job or 'ss')}-ss-quote"
     out_dir.mkdir(parents=True, exist_ok=True)
-    svg_path = out_dir / f"{stem}-2d.svg"
+    svg_path = out_dir / f"{stem}{suffix}.svg"
     quote_page(q, date).write(str(svg_path))
+    from . import versions
+    if versions.svg_only():
+        return {"svg": svg_path}
     rsvg = shutil.which("rsvg-convert")
     if not rsvg:
         raise RuntimeError("rsvg-convert is not installed; it turns the page into a PDF")
-    pdf = out_dir / f"{stem}-2d.pdf"
+    pdf = out_dir / f"{stem}{suffix}.pdf"
     subprocess.run([rsvg, "-f", "pdf", "-o", str(pdf), str(svg_path)], check=True, capture_output=True)
     out = {"svg": svg_path, "pdf": pdf}
     if png:

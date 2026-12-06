@@ -151,13 +151,33 @@ def shelf_hardware(model: str, finish: str, brackets: int) -> list[dict]:
 
 
 # --------------------------------------------------------------------------- kitchen
-def kitchen_hardware(cabs) -> list[dict]:
+def loose_items(settings: dict | None) -> list[dict]:
+    """HARDWARE lines for items sent loose, from the job's `# loose=qty|description|finish;...` line.
+    Example: `# loose=1|Toe kick cover, 4" x 96"|black`."""
+    out = []
+    for chunk in str((settings or {}).get("loose") or "").split(";"):
+        bits = [b.strip() for b in chunk.split("|")]
+        if len(bits) < 2 or not bits[1]:
+            continue
+        try:
+            qty = int(float(bits[0]))
+        except ValueError:
+            continue
+        out.append(dict(qty=qty, unit="ea", mfr="shop stock", model="loose", desc=bits[1] + " - SEND LOOSE",
+                        finish=bits[2] if len(bits) > 2 else "", status="", link="",
+                        note="SEND LOOSE"))
+    return out
+
+
+def kitchen_hardware(cabs, settings: dict | None = None) -> list[dict]:
     """HARDWARE lines for a run of cabinets (cabgen.params.Params on each `cab.params`).
 
     Two hinges to a door (the cups sit 3" from each end of the door). One pull to a door and to a
     drawer front; a sink base's false front has none. A slide pair to each real drawer box.
+    Pulls on a job that sends them loose are still counted (they ship), with no holes drilled.
+    `settings` adds the job's loose items (`# loose=`) at the end; leave it out for a per-style page.
     """
-    doors = drawers = pulls = 0
+    doors = drawers = pulls = loose_pulls = 0
     for c in cabs:
         p = c.params
         d = int(p.doors or 0)
@@ -168,7 +188,11 @@ def kitchen_hardware(cabs) -> list[dict]:
         drawers += real_dr
         if p.has_pulls:
             pulls += d + real_dr
-    if not (doors or drawers or pulls):
+        elif getattr(p, "pulls_loose", False):
+            pulls += d + real_dr
+            loose_pulls += d + real_dr
+    extra = loose_items(settings)
+    if not (doors or drawers or pulls or extra):
         return []
     from . import shop_profile as sp
     lines: list[dict] = []
@@ -177,10 +201,18 @@ def kitchen_hardware(cabs) -> list[dict]:
         lines.append(sp.hw_line("hinge", hing, f"2 per door x {doors} door(s)"))
         lines.append(sp.hw_line("plate", hing, f"one per hinge x {hing} hinge(s)"))
     if pulls:
-        lines.append(sp.hw_line("pull", pulls, f"{pulls} front(s)"))
+        note = f"{pulls} front(s)"
+        if loose_pulls == pulls:
+            note = f"SEND LOOSE, no pull holes; {pulls} front(s)"
+        elif loose_pulls:
+            note = f"{loose_pulls} of {pulls} sent loose, no pull holes; {pulls} front(s)"
+        line = sp.hw_line("pull", pulls, note)
+        if loose_pulls == pulls:
+            line["desc"] += " - SEND LOOSE, NOT DRILLED"
+        lines.append(line)
     if drawers:
         lines.append(sp.hw_line("slide", drawers, f"{drawers} drawer box(es)"))
-    return lines
+    return lines + extra
 
 
 # --------------------------------------------------------------------------- text

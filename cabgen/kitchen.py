@@ -41,6 +41,10 @@ STYLES = {
     "base_1drawer_2doors": "base_1drawer_2doors",
     "1d2d": "base_1drawer_2doors",
     "1drawer": "base_1drawer_2doors",
+    "base1d1d": "base_1drawer_1door",
+    "base_1drawer_1door": "base_1drawer_1door",
+    "1d1d": "base_1drawer_1door",
+    "drawer_door": "base_1drawer_1door",
     "base1": "base_1door",
     "base_1door": "base_1door",
     "base2": "base_2doors",
@@ -131,13 +135,17 @@ def load_kitchen(path: Path) -> tuple[dict, list[dict]]:
                 value = value.strip()
                 if key in ("upper_bottom", "upper_offset", "base_offset", "filler",
                            "sheet_w", "sheet_l", "kerf",
-                           "base_depth", "toe_kick_h", "toe_kick_recess", "counter_depth"):
+                           "base_depth", "toe_kick_h", "toe_kick_recess", "counter_depth",
+                           "upper_filler"):
                     settings[key] = _float(value, f"{path.name} {key}")
+                elif key == "callout":
+                    settings.setdefault("callouts", []).append(value)
                 elif key == "sink_x":
                     settings[key] = _float(value, f"{path.name} {key}")
                 elif key in ("base_walls", "filler_side", "counter", "splash_left", "splash_right",
                              "job", "client", "job_no", "rev", "line", "address", "site_contact", "site_phone",
-                             "finish_fronts", "finish_box", "finish_counter", "existing"):
+                             "finish_fronts", "finish_box", "finish_counter", "existing",
+                             "pulls", "loose", "delivery", "upper_filler_side"):
                     settings[key] = value
             continue
         body.append(raw)
@@ -195,6 +203,17 @@ def place_kitchen(rows: list[dict], settings: dict, source: str = "kitchen") -> 
                 height = None
         params = Params(style=style, name=name, width=width, height=height, depth=depth,
                         drawer_front_h=drawer_h, handle_side=handle)
+        shelves = _optional(row.get("shelves"), f"{source} line {number} shelves")
+        if shelves is not None:
+            if shelves < 0 or shelves != int(shelves):
+                raise KitchenError(f"{source} line {number}: shelves is a whole number")
+            params.open_shelves = int(shelves)
+        pulls = (row.get("pulls") or settings.get("pulls") or "").strip().lower()
+        if pulls == "loose":
+            params.pulls_loose = True        # shipped loose: no holes, still counted and listed
+            params.has_pulls = False
+        elif pulls not in ("", "drill"):
+            raise KitchenError(f"{source} line {number}: pulls is loose or drill, not {pulls!r}")
         if run == "base":
             # The toe kick and the counter depth are called out once for the whole
             # base run, so every base in the run gets the same sizes.
@@ -245,6 +264,43 @@ def place_kitchen(rows: list[dict], settings: dict, source: str = "kitchen") -> 
     return placed
 
 
+UPPER_FILLER_T = 0.75
+
+
+def upper_filler(cabs: list, settings: dict | None) -> dict | None:
+    """A plain filler strip at one end of the upper run (`# upper_filler=1`, `# upper_filler_side=right`).
+
+    It stands in the front plane, the height of the cabinet it butts, and is a 3/4" laminated board.
+    Returns None when the job has no upper filler."""
+    gap = float((settings or {}).get("upper_filler") or 0)
+    uppers = [c for c in cabs if c.run == "upper"]
+    if gap <= 0 or not uppers:
+        return None
+    side = str((settings or {}).get("upper_filler_side") or "right").strip().lower()
+    if side not in ("left", "right"):
+        raise KitchenError("upper_filler_side is left or right")
+    end = (min(uppers, key=lambda c: c.x) if side == "left" else max(uppers, key=lambda c: c.x + c.params.width))
+    x0 = end.x - gap if side == "left" else end.x + end.params.width
+    return {"side": side, "gap": gap, "x0": x0, "x1": x0 + gap, "y": end.y, "z": end.z,
+            "h": end.params.height, "next_to": end.name}
+
+
+def upper_filler_pieces(cabs: list, settings: dict | None):
+    """(boxes, [(Part, [label])]) for the upper filler, or ([], [])."""
+    f = upper_filler(cabs, settings)
+    if not f:
+        return [], []
+    from .parts import MAT_3_4, Part
+    label = "UF1"
+    box = Box(f"{label} Filler, upper {f['side']} end", (f["x0"], f["y"] - UPPER_FILLER_T, f["z"]),
+              (f["gap"], UPPER_FILLER_T, f["h"]), '3/4" melamine + laminate')
+    part = Part(name=f"Filler, upper {f['side']} end", qty=1, material=MAT_3_4, thk=UPPER_FILLER_T,
+                width=f["gap"], length=f["h"], banding="Exposed edges.",
+                laminate="Face + exposed edges, same finish as the fronts. Cut +1\" oversize.",
+                notes=f"Beside {f['next_to']}, {f['side']} end of the uppers. Scribe to the wall on site.")
+    return [box], [(part, [label])]
+
+
 def scene_of(cabs: list[Cab], settings: dict | None = None) -> tuple[list[Box], list[HoleSpec], list]:
     """Every cabinet's solids, moved into kitchen coordinates, and one cut list."""
     boxes: list[Box] = []
@@ -282,6 +338,10 @@ def scene_of(cabs: list[Cab], settings: dict | None = None) -> tuple[list[Box], 
             boxes += counter.boxes
             for part, _labels in counter.parts():
                 parts.append(replace(part, name=f"Countertop / {part.name}"))
+        f_boxes, f_parts = upper_filler_pieces(cabs, settings)
+        boxes += f_boxes
+        for part, _labels in f_parts:
+            parts.append(part)
     return boxes, holes, parts
 
 
@@ -769,7 +829,7 @@ def write_kitchen(sheet: Path, out_dir: Path, name: str, show: bool,
     try:
         groups = nest_project(shop, float(settings.get("sheet_w", SHEET_W)),
                               float(settings.get("sheet_l", SHEET_L)), kerf,
-                              extra=counter.parts() if counter else None)
+                              extra=(counter.parts() if counter else []) + upper_filler_pieces(shop, settings)[1])
     except NestError as exc:
         extra = "".join(f"\n! {w}" for w in door_warns)
         return False, f"nesting: {exc}{extra}"

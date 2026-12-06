@@ -14,6 +14,7 @@ from typing import Any
 
 STYLE_BASE_1D2D = "base_1drawer_2doors"
 STYLE_BASE_1D = "base_1door"
+STYLE_BASE_1D1D = "base_1drawer_1door"
 STYLE_BASE_2D = "base_2doors"
 STYLE_BASE_3D = "base_3drawers"
 STYLE_BASE_SINK = "base_sink"
@@ -116,6 +117,18 @@ STYLE_PRESETS: dict[str, dict[str, Any]] = {
         "doors": 1,
         "drawer_front_h": 6.0,
         "width": 18.0,
+        "height": BASE_CASE_H,
+        "depth": BASE_DEPTH,
+        "has_shelf": True,
+    },
+    STYLE_BASE_1D1D: {
+        "label": "Base — 1 drawer over 1 door",
+        "has_counter": False,
+        "has_toe_kick": True,
+        "drawers": 1,
+        "doors": 1,
+        "drawer_front_h": 6.0,
+        "width": 24.0,
         "height": BASE_CASE_H,
         "depth": BASE_DEPTH,
         "has_shelf": True,
@@ -367,6 +380,7 @@ class Params:
 
     # --- pulls --------------------------------------------------------------
     has_pulls: bool = True
+    pulls_loose: bool = False         # pulls are sent loose: no holes, no pull on the model, but counted and listed
     pull_span: float = 4.0
     pull_hole_dia: float = 0.2
     pull_from_top: float = 2.0        # upper door hole, down from the top of the door

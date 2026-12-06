@@ -32,6 +32,9 @@ class Facts:
     laminate: bool = False      # laminate on fronts or reveal faces
     finished_top: float = 33.5
     upper_bottom: float = 54.0
+    upper_filler: float = 0.0   # filler strip at the end of the uppers
+    pulls_loose: bool = False   # pulls ship loose: nothing is drilled for them
+    delivery: str = ""          # "delivery only" and the like, printed on the drawing
     tags: set = field(default_factory=set)
 
 
@@ -90,8 +93,14 @@ NOTES: list[Note] = [
          '1/2" solid surface, 1-1/4" edge; 4" build-up under the top, perimeter only.',
          lambda f: f.counter == "solid"),
     Note("uppers", "shop", "UPPERS",
-         lambda f: f"Bottoms at {_in(f.upper_bottom)}; backs on the base wall. No fillers.",
+         lambda f: f"Bottoms at {_in(f.upper_bottom)}; backs on the base wall. "
+                   + ("No fillers." if not f.upper_filler else f"{_in(f.upper_filler)} filler strip at the end."),
          lambda f: f.uppers > 0),
+    Note("pulls-loose", "shop", "PULLS",
+         'DO NOT DRILL FOR PULLS. Send the pulls loose.',
+         lambda f: f.pulls_loose),
+    Note("delivery", "shop", "DELIVERY", lambda f: f.delivery.capitalize() + ".",
+         lambda f: bool(f.delivery)),
     # ---------------------------------------------------------------- client
     Note("c-height", "client", "Height",
          lambda f: f"Countertop {_in(f.finished_top)} off the floor (ADA: 34\" max).",
@@ -146,6 +155,9 @@ def _from_cabs(cabs, settings: dict | None) -> Facts:
         f.filler = float(settings.get("filler") or 1.0)
         f.filler_side = settings.get("filler_side") or "right"
     f.upper_bottom = float(settings.get("upper_bottom", 54.0))
+    f.upper_filler = float(settings.get("upper_filler") or 0.0)
+    f.pulls_loose = any(getattr(c.params, "pulls_loose", False) for c in cabs)
+    f.delivery = " ".join(str(settings.get("delivery") or "").split())
     from .params import FINISHED_COUNTER_TOP
     f.finished_top = FINISHED_COUNTER_TOP
     return f

@@ -30,6 +30,7 @@ from .hardware_sheet import hardware_table, note_block
 from .svg import Svg, hatch
 from .units import fmt_in
 from . import type as typ
+from . import sheet_marks as sm
 from .pdf_raster import write_preview_png
 
 PAGE_W, PAGE_H = 17.0, 11.0          # tabloid, landscape
@@ -98,6 +99,11 @@ class Job:
         x1 = max(c.x + c.params.width for c in cabs)
         if run == "base" and self.filler:
             x0, x1 = min(x0, self.filler[0]), max(x1, self.filler[1])
+        if run == "upper":
+            from .kitchen import upper_filler
+            uf = upper_filler(self.cabs, self.settings)
+            if uf:
+                x0, x1 = min(x0, uf["x0"]), max(x1, uf["x1"])
         return x0, x1
 
     @property
@@ -208,7 +214,8 @@ def palette_for(job):
     from .finishes import palette_of
     token = _PALETTE.set(palette_of(getattr(job, "settings", None) or {}))
     try:
-        yield pal()
+        with sm.marks_for(job):
+            yield pal()
     finally:
         _PALETTE.reset(token)
 
@@ -310,11 +317,13 @@ def front_elevation(svg: Svg, job: Job, box) -> None:
     x0 = min(s[0] for s in spans)
     x1 = max(s[1] for s in spans)
     top = max(c.z + c.params.height for c in job.cabs)
-    s, _words = _scale(x1 - x0, top, bw - 2.6, bh - 2.2)
+    lpad = 1.05 if any(c["anchor"] == "left" and c["page"] in ("", "front")
+                       for c in sm.parse_callouts(job.settings or {})) else 0.0
+    s, _words = _scale(x1 - x0, top, bw - 2.6 - lpad, bh - 2.2)
     existing = existing_run(job.cabs)
     title = "EXISTING CABINETS" if existing else "FRONT ELEVATION"
     _heading(svg, bx, by + 0.2, title)
-    ox = bx + 0.6 + (bw - 2.6 - (x1 - x0) * s) / 2 - x0 * s
+    ox = bx + 0.6 + lpad + (bw - 2.6 - lpad - (x1 - x0) * s) / 2 - x0 * s
     floor = by + 1.25 + top * s
     X = lambda x: ox + x * s
     Z = lambda z: floor - z * s
@@ -393,6 +402,12 @@ def front_elevation(svg: Svg, job: Job, box) -> None:
                      anchor="middle", weight="bold", fill=INK)
             _hdim(svg, X(c.x), X(c.x + c.params.width), Z(utop) - 0.42, fmt_in(c.params.width),
                   size=0.12)
+        from .kitchen import upper_filler
+        uf = upper_filler(job.cabs, job.settings)
+        if uf:
+            svg.text(X((uf["x0"] + uf["x1"]) / 2), Z(utop) - 0.14, "UF", size=0.15, anchor="middle",
+                     weight="bold", fill=INK)
+            _hdim(svg, X(uf["x0"]), X(uf["x1"]), Z(utop) - 0.42, fmt_in(uf["gap"]), size=0.12)
         _hdim(svg, X(span_u[0]), X(span_u[1]), Z(utop) - 0.82, "uppers " + ft_in(span_u[1] - span_u[0]),
               size=0.13)
     # heights on the right
@@ -408,6 +423,72 @@ def front_elevation(svg: Svg, job: Job, box) -> None:
         _vdim(svg, xr, Z(ub), Z(ut), fmt_in(ut - ub), size=0.12)
         _vdim(svg, xr + 0.4, Z(0), Z(ut), "overall " + ft_in(ut), size=0.13)
         svg.line(xr - 0.1, Z(ub), xr + 0.6, Z(ub), stroke=SOFT, sw=0.004, dash="0.03,0.03")
+    draw_callouts(svg, job, X, Z, "front")
+
+
+def _extent(job: Job, name: str):
+    """(x, z, w, h) of a named cabinet, or of the upper filler (name `filler`)."""
+    if name.strip().lower() == "filler":
+        from .kitchen import upper_filler
+        f = upper_filler(job.cabs, job.settings)
+        return (f["x0"], f["z"], f["gap"], f["h"]) if f else None
+    for c in job.cabs:
+        if c.name.strip().lower() == name.strip().lower():
+            return c.x, c.z, c.params.width, c.params.height
+    return None
+
+
+def job_callouts(job: Job, page: str) -> list[dict]:
+    """Callouts for this page: the job's own, plus the automatic no-pull-holes arrows."""
+    out = [c for c in sm.parse_callouts(job.settings or {}) if c["page"] in ("", page)]
+    if page == "front" and sm.pulls_loose(job):
+        uppers = sorted([c for c in job.uppers if c.params.pulls_loose], key=lambda c: c.x)
+        bases = sorted([c for c in job.bases if c.params.pulls_loose], key=lambda c: -c.x)
+        if uppers:
+            out.append({"cab": uppers[0].name, "anchor": "bottom", "offset": (0.0, 0.62),
+                        "text": "NO PULL HOLES", "page": "front", "auto": True})
+        if bases:
+            out.append({"cab": bases[0].name, "anchor": "top", "offset": (0.0, -0.62),
+                        "text": "NO PULL HOLES", "page": "front", "auto": True})
+    return out
+
+
+def draw_callouts(svg: Svg, job: Job, X, Z, page: str, only: dict | None = None) -> None:
+    """Arrowed leader callouts. `X`/`Z` map model inches to the sheet. `only` maps a cabinet name
+    to its (x, z, w, h) on this view (a style page draws one cabinet at the origin)."""
+    for co in job_callouts(job, page):
+        ext = only.get(co["cab"]) if only is not None else _extent(job, co["cab"])
+        if not ext:
+            continue
+        ax, az = sm.anchor_point(*ext, co["anchor"])
+        ax, ay = X(ax), Z(az)
+        defaults = sm.DETAIL_OFFSET if page == "detail" else sm.DEFAULT_OFFSET
+        dx, dy = co["offset"] or defaults.get(co["anchor"], (0.0, -0.7))
+        red = co.get("auto") or "PULL" in co["text"].upper()
+        sm.leader(svg, ax, ay, ax + dx, ay + dy, co["text"], color=sm.RED if red else INK)
+
+
+def front_labels(svg: Svg, boxes, X, Z) -> None:
+    """Size of every door and drawer front, W x H, on the front itself."""
+    for b in boxes:
+        name = b.name.split(" / ")[-1]
+        if not name.startswith(("Door", "Drawer front", "False front")):
+            continue
+        x, _y, z = b.pos
+        dx, _dy, dz = b.size
+        col = _color(b).lstrip("#")
+        lum = (0.299 * int(col[0:2], 16) + 0.587 * int(col[2:4], 16) + 0.114 * int(col[4:6], 16))
+        ink = "#ffffff" if lum < 140 else INK
+        kind = "FALSE FRONT" if name.startswith("False") else ("DRAWER" if name.startswith("Drawer") else "DOOR")
+        cx, cy = X(x + dx / 2), Z(z + dz / 2)
+        size = typ.MIN_TEXT * 1.1
+        if (dx * (X(1) - X(0))) < 0.9:                         # a narrow front: two lines
+            svg.text(cx, cy - 0.02, f"{fmt_in(dx)} x", size=size, anchor="middle", weight="bold", fill=ink)
+            svg.text(cx, cy + size * 1.1, fmt_in(dz), size=size, anchor="middle", weight="bold", fill=ink)
+        else:
+            svg.text(cx, cy - 0.02, kind, size=size, anchor="middle", fill=ink)
+            svg.text(cx, cy + size * 1.15, f"{fmt_in(dx)} x {fmt_in(dz)}", size=size, anchor="middle",
+                     weight="bold", fill=ink)
 
 
 def plan_view(svg: Svg, job: Job, box) -> None:
@@ -712,7 +793,7 @@ SCHED_GAP = 0.12
 
 def sheet_zones() -> tuple[tuple[float, float, float, float], tuple[float, float, float, float]]:
     """(upper full width, lower left of the identity block)."""
-    ux, uy = M + 0.06, M + 0.08
+    ux, uy = M + 0.06, M + 0.08 + sm.top_reserve()
     uw = PAGE_W - 2 * M - 0.12
     uh = PAGE_H - M - BLOCK_H - 0.08 - uy
     lx = ux
@@ -754,7 +835,9 @@ def _identity_block(svg: Svg, job: Job, date: str, drawing: str, page: str,
     logo_w = logo_h * 2860 / 960
     svg.group(br.logo_svg(x + w - pad - logo_w, y + 0.05, logo_h))
     inner = w - 2 * pad - logo_w - 0.06
-    draw, draw_size = _fit_line(drawing, inner, max_size=typ.TITLE, min_size=typ.MIN_TEXT)
+    ver = sm.doc_version()
+    draw, draw_size = _fit_line(f"{drawing}  v{ver}" if ver else drawing, inner, max_size=typ.TITLE,
+                                min_size=typ.MIN_TEXT)
     svg.text(x + pad, y + 0.22, draw, size=draw_size, weight="bold", fill=br.INK)
     st = job.settings or {}
     raw = (job.name or "").strip()
@@ -771,7 +854,7 @@ def _identity_block(svg: Svg, job: Job, date: str, drawing: str, page: str,
         ("SHEET", sheet),
         ("SCALE", scale or "per view"),
         ("QTY", cabinets or f"{nb + nu} ({nb} base, {nu} upper)"),
-        st.get("block_last") or ("COUNTER", kind),
+        st.get("block_last") or ("TOP", kind),
     ]
     hv = jh.from_settings(st, raw)
     lab = 0.62
@@ -834,6 +917,7 @@ def begin_sheet(svg: Svg, job: Job, date: str, drawing: str, page: str = "",
     """Border and the bottom-right block. Returns (upper, lower_left) rectangles."""
     svg.rect(M / 2, M / 2, PAGE_W - M, PAGE_H - M, fill="none", stroke=INK, sw=0.014)
     _identity_block(svg, job, date, drawing, page, cabinets, scale)
+    sm.banner(svg, PAGE_W, M)
     return sheet_zones()
 
 
@@ -908,7 +992,9 @@ def _features(p, has_counter: bool = False) -> list[str]:
     if p.doors == 1:
         out.append(f"1 door, handle on the {p.handle_side}, hinged on the {p.hinge_side} "
                    "(dashed V points to the hinges)")
-    if p.open_shelves:
+    if p.open_shelves and p.doors:
+        out.append(f"{p.open_shelves} adjustable shelves behind the doors")
+    elif p.open_shelves:
         out.append(f"open: no doors, {p.open_shelves} adjustable shelves, finished inside")
     if p.is_microwave:
         from .params import MICROWAVE_SHELF_CALLED_DEPTH, MICROWAVE_SHELF_CORNER_R
@@ -931,7 +1017,8 @@ def _features(p, has_counter: bool = False) -> list[str]:
     if p.has_toe_kick:
         out.append(f"recessed toe kick, {fmt_in(p.toe_kick_h)} high, "
                    f"{fmt_in(p.toe_kick_recess)} back from the case front")
-    out.append("fronts overlay the case; wire pulls" if p.doors or p.drawers
+    out.append(("fronts overlay the case; no pull holes, pulls sent loose" if p.pulls_loose
+                else "fronts overlay the case; wire pulls") if p.doors or p.drawers
                else "case edges banded; no fronts")
     if str(p.style).startswith("upper"):
         out.append("hangs on the wall; top and bottom fit between full-height sides")
@@ -980,6 +1067,7 @@ def detail_page(job: Job, style: str, cabs: list, date: str, page: str) -> Svg:
     Z = lambda z: fy + (H - z) * s
     _ortho(svg, boxes, "front", X, Z)
     _swing_marks(svg, boxes, X, Z)
+    front_labels(svg, boxes, X, Z)
     if p.is_microwave:
         lo = p.case_bottom_z + p.carcass_thk
         _vdim(svg, X(0) - 0.3, Z(lo), Z(lo + p.mw_opening_h), f"opening {fmt_in(p.mw_opening_h)}",
@@ -1006,6 +1094,12 @@ def detail_page(job: Job, style: str, cabs: list, date: str, page: str) -> Svg:
 
     iso_view(svg, lone, (ux + uw - iso_w, uy, iso_w, ortho_h),
              ground=not str(p.style).startswith("upper"), dim_text=f"W = {fmt_in(W)}")
+    mine = {c.name: (0.0, 0.0, W, H) for c in cabs[:1]}
+    for c in cabs[1:]:
+        mine[c.name] = (0.0, 0.0, W, H)
+    draw_callouts(svg, job, X, Z, "detail", only=mine)
+    if p.pulls_loose and (p.doors or p.drawers):
+        sm.leader(svg, X(W / 2), Z(0) - 0.02, X(W / 2), Z(0) + 1.4, "NO PULL HOLES", color=sm.RED)
 
     _heading(svg, lx, top_y + 0.16, "TOP")
     tx, ty0 = lx + 0.62, top_y + 0.36
@@ -1271,7 +1365,7 @@ def _render(job: Job, date: str | None = None, page: str = "") -> Svg:
     """Drawings above and left of a short bottom-right band: cabinets table, then the block."""
     date = date or _dt.date.today().strftime("%B %-d, %Y")
     svg = Svg(PAGE_W, PAGE_H)
-    cx, cy = M + 0.06, M + 0.08
+    cx, cy = M + 0.06, M + 0.08 + sm.top_reserve()
     block_x = PAGE_W - M - BLOCK_W
     block_y = PAGE_H - M - BLOCK_H
     sched_x = block_x - SCHED_GAP - SCHED_W
@@ -1285,11 +1379,13 @@ def _render(job: Job, date: str | None = None, page: str = "") -> Svg:
     rx = sched_x
     rw = PAGE_W - M - 0.06 - rx
     rh = block_y - 0.08 - cy
-    hl = kitchen_hardware(job.cabs)
+    hl = kitchen_hardware(job.cabs, job.settings)
     if hl:
-        iso_view(svg, job, (rx, cy, rw, rh * 0.42))
-        end_view(svg, job, (rx, cy + rh * 0.44, rw, rh * 0.30))
-        _hardware_block(svg, hl, rx, cy + rh * 0.76, min(rw, 7.0), rh * 0.24, "HARDWARE (whole job)")
+        hw_h = min(rh * 0.5, 0.95 + 0.2 * (len(hl) + 1))
+        rest = rh - hw_h - 0.1
+        iso_view(svg, job, (rx, cy, rw, rest * 0.58))
+        end_view(svg, job, (rx, cy + rest * 0.6, rw, rest * 0.38))
+        _hardware_block(svg, hl, rx, cy + rh - hw_h, min(rw, 7.0), hw_h, "HARDWARE (whole job)")
     else:
         iso_view(svg, job, (rx, cy, rw, rh * 0.55))
         end_view(svg, job, (rx, cy + rh * 0.58, rw, rh * 0.40))
@@ -1318,6 +1414,9 @@ def write_client_sheet(job: Job, out_dir: Path, stem: str = "client-sheet",
         page.write(str(path))
         svgs.append(path)
     out = {"svg": svgs[0], "pages": len(pages)}
+    from . import versions
+    if versions.svg_only():
+        return out
     rsvg = shutil.which("rsvg-convert")
     if not rsvg:
         raise RuntimeError("rsvg-convert is not installed; it turns the pages into a PDF")
@@ -1356,6 +1455,9 @@ def write_counter_sheet(job: Job, out_dir: Path, stem: str = "counter-2d",
     svg_path = out_dir / f"{stem}.svg"
     page.write(str(svg_path))
     out = {"svg": svg_path, "pages": 1}
+    from . import versions
+    if versions.svg_only():
+        return out
     rsvg = shutil.which("rsvg-convert")
     if not rsvg:
         raise RuntimeError("rsvg-convert is not installed; it turns the page into a PDF")

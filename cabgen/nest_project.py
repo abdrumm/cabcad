@@ -361,7 +361,8 @@ def project_pieces(cabs, grain: dict | None = None, extra=None) -> list[Piece]:
             continue
         for lab in labels:
             out.append(Piece(
-                label=lab, cabinet="Countertop", part=part.name, group=group_name(part),
+                label=lab, cabinet=("Filler" if part.name.startswith("Filler") else "Countertop"),
+                part=part.name, group=group_name(part),
                 thk=part.thk, width=part.width, length=part.length,
                 grain=grain_for(part.material, grain),
             ))

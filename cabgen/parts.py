@@ -601,14 +601,19 @@ def build_parts(p: Params) -> tuple[list[Part], Layout]:
                     f"Adjustable, on pins. {fmt(p.shelf_side_gap)} clear of each side, "
                     f"{fmt(p.shelf_setback)} back from the front. Spaced evenly: "
                     + ", ".join(fmt(z) for z in open_shelf_z(p))
-                    + " up from the bottom of the case (bottom of each shelf). No doors."
+                    + " up from the bottom of the case (bottom of each shelf)." + ("" if p.doors else " No doors.")
                 ),
             )
         )
-        assumptions.append(
-            f"Open upper: no doors, {p.open_shelves} adjustable shelves spaced evenly, "
-            "finished interior (placeholder until Brook's shop plans)."
-        )
+        if p.doors:
+            assumptions.append(
+                f"{p.open_shelves} adjustable shelves behind the doors, spaced evenly."
+            )
+        else:
+            assumptions.append(
+                f"Open upper: no doors, {p.open_shelves} adjustable shelves spaced evenly, "
+                "finished interior (placeholder until Brook's shop plans)."
+            )
     if p.is_microwave:
         assumptions.append(
             f"Microwave upper: {fmt(p.mw_opening_h)} clear opening at the bottom, "
@@ -757,6 +762,12 @@ def build_parts(p: Params) -> tuple[list[Part], Layout]:
             f"The bottom panel is full depth and sits on both."
         )
 
+    if p.pulls_loose:
+        # Pulls ship loose (job rule): the carpenter drills nothing on the fronts.
+        for part in parts:
+            if part.name.startswith(("Door", "Drawer front")):
+                part.notes = (part.notes + " " if part.notes else "") + \
+                    "NO PULL HOLES: the pull is sent loose."
     layout.notes = notes
     layout.assumptions = door_rule_warnings(p) + assumptions
     return parts, layout

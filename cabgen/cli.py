@@ -10,6 +10,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
 from .cutlist import to_csv, to_markdown, to_table_saw_sheet
 from .draw import cutlist_sheet, shop_drawing
 from .nest_project import NestError, nest_project, write_project_nest
@@ -267,6 +269,80 @@ def cmd_jobs(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_issue(args: argparse.Namespace) -> int:
+    """Issue a saved job's drawings at the right version (vN in the title block and file name).
+
+    A real change makes v(N+1) and moves the old files to `Older Versions`; no change keeps vN."""
+    import datetime as _dt
+    from . import jobstore as js, versions
+    from .client_sheet import load_job, write_client_sheet, write_counter_sheet
+    from .kitchen import KitchenError
+    from .packing_list import write_packing_list
+    from .shelf import Shelf, ShelfError, form_dict
+    from .shelf_sheet import _slug, write_shelf
+    from .ss_sheet import write_quote
+    from .ssquote import SSError, form_to_quote
+
+    try:
+        no = js.clean_no(args.job_no)
+        job = js.load_job(no)
+        rev = js.load_rev(no, None)
+    except js.JobError as exc:
+        print(f"error: {exc}")
+        return 1
+    out = Path(args.out) if args.out else REPO_ROOT / "out" / no
+    only = {w.strip() for w in (args.only or "").split(",") if w.strip()}
+    want = lambda k: not only or k in only
+    first = args.first_version
+    cur = {**job, "rev": rev.get("rev") or job.get("rev", "A")}
+    results = []
+
+    def run(doc, base, write):
+        res = versions.issue(out, doc, base, write, first_version=first)
+        tag = "NEW" if res["changed"] else "unchanged"
+        old = f"; older moved to {versions.OLDER}" if res.get("archived") else ""
+        print(f"  {res['stem']}  [{tag}{old}]")
+        results.append(res)
+
+    try:
+        sheet = Path(args.sheet) if args.sheet else None
+        if sheet is None:
+            srcs = sorted((js.job_dir(no) / "sources").glob("*.csv")) if (js.job_dir(no) / "sources").is_dir() else []
+            sheet = srcs[0] if srcs else None
+        if sheet and want("carpenter"):
+            kjob = load_job(sheet, job.get("project") or None)
+            run("Carpenter 2D", f"{no} Carpenter 2D",
+                lambda d, s, date: write_client_sheet(kjob, d, s, png=True, date=date))
+            if kjob.counter and want("counter"):
+                run("Countertop 2D", f"{no} Countertop 2D",
+                    lambda d, s, date: write_counter_sheet(kjob, d, s, png=True, date=date))
+            if want("packing"):
+                run("Packing List", f"{no} Packing List",
+                    lambda d, s, date: write_packing_list(kjob, d, s, png=True, date=date))
+        shelves = [i for i in rev.get("items", []) if i["tool"] == "shelf"]
+        for item in shelves:
+            if not want("shelf"):
+                break
+            form = js.stamp(dict(item["data"]), cur, "shelf")
+            sh = Shelf.from_dict(form_dict(form))
+            base = f"{no} Shelf 2D" + ("" if len(shelves) == 1 else f" {_slug(item.get('name') or item['id'])}")
+            run(base[len(no) + 1:], base,
+                lambda d, s, date, sh=sh: write_shelf(sh, d, s, png=True, date=date, suffix=""))
+        for item in [i for i in rev.get("items", []) if i["tool"] == "ss"]:
+            if not want("ss"):
+                break
+            form = js.stamp(dict(item["data"]), cur, "ss")
+            q = form_to_quote(form)
+            base = f"{no} Solid Surface Quote"
+            run("Solid Surface Quote", base,
+                lambda d, s, date, q=q: write_quote(q, d, s, png=True, date=date, suffix=""))
+    except (KitchenError, ShelfError, SSError, RuntimeError, OSError, ValueError) as exc:
+        print(f"error: {exc}")
+        return 1
+    print(f"  folder: {out}")
+    return 0
+
+
 def cmd_shelf(args: argparse.Namespace) -> int:
     """One-page Shelf 2D (PDF) plus the parts list, for a stand-alone shelf."""
     import json
@@ -469,6 +545,14 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--no-show", action="store_true",
                    help="with --with-omacad, write the file without updating the Omacad window")
     g.set_defaults(func=cmd_generate)
+
+    iss = sub.add_parser("issue", help="issue a saved job's drawings with a version (vN) and an Older Versions folder")
+    iss.add_argument("job_no")
+    iss.add_argument("--out", help="folder (default out/<job no> in the CabCad folder)")
+    iss.add_argument("--sheet", help="the kitchen CSV (default: the job's saved source CSV)")
+    iss.add_argument("--only", help="comma list: carpenter, counter, packing, shelf, ss")
+    iss.add_argument("--first-version", type=int, default=1, help="the version a never-issued drawing starts at")
+    iss.set_defaults(func=cmd_issue)
 
     s = sub.add_parser("styles", help="list cabinet styles")
     s.set_defaults(func=cmd_styles)
