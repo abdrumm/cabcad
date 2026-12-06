@@ -8,6 +8,7 @@ ordinary line, with no "(confirm)" and not in red. One function draws it on any 
 from __future__ import annotations
 
 from . import branding as br
+from . import type as typ
 from .svg import Svg
 
 INK = "#1d2630"
@@ -61,7 +62,7 @@ def hardware_table(svg: Svg, lines: list[dict], x: float, y: float, w: float,
     """Draw the table with its top-left at (x, y). Returns the y of its bottom edge."""
     wide = w >= 5.0
     cols = _columns(w, wide)
-    sizes = (0.105, 0.095, 0.085, 0.075, 0.068)
+    sizes = (typ.MIN_TEXT,)
     chosen = sizes[-1]
     rows = None
     for size in sizes:
@@ -80,12 +81,12 @@ def hardware_table(svg: Svg, lines: list[dict], x: float, y: float, w: float,
         if max_h is None or total <= max_h:
             break
     size = chosen
-    svg.text(x, y + 0.13, title, size=0.12, weight="bold", fill=br.NAVY)
+    svg.text(x, y + 0.16, title, size=typ.TITLE, weight="bold", fill=br.NAVY)
     svg.line(x, y + 0.18, x + w, y + 0.18, stroke=br.RULE, sw=0.006)
     names = {"qty": "QTY", "mfr": "MAKER", "model": "MODEL / PART NO.", "desc": "DESCRIPTION", "finish": "FINISH"}
     yy = y + 0.33
     for k, cx, _wd in cols:
-        svg.text(x + cx, yy, names[k], size=0.066, weight="bold", fill=SOFT)
+        svg.text(x + cx, yy, names[k], size=typ.MIN_TEXT_FINE, weight="bold", fill=SOFT)
     yy += 0.04
     svg.line(x, yy, x + w, yy, stroke="#c9ced4", sw=0.005)
     dropped = 0
@@ -103,12 +104,12 @@ def hardware_table(svg: Svg, lines: list[dict], x: float, y: float, w: float,
         yy += h
         svg.line(x, yy, x + w, yy, stroke="#e3e6e9", sw=0.004)
     if dropped:
-        svg.text(x, yy + 0.12, f"+ {dropped} more line(s): see the parts list", size=0.07, fill=FLAG)
+        svg.text(x, yy + 0.12, f"+ {dropped} more line(s): see the parts list", size=typ.MIN_TEXT, fill=FLAG)
         yy += 0.16
     return yy
 
 
-def note_block(svg: Svg, label: str, text: str, x: float, y: float, w: float, size: float = 0.082) -> float:
+def note_block(svg: Svg, label: str, text: str, x: float, y: float, w: float, size: float = typ.MIN_TEXT) -> float:
     """A short bold-labelled paragraph under a table. Returns the bottom y."""
     lines = wrap(f"{label} {text}", w, size)
     for i, ln in enumerate(lines):

@@ -580,6 +580,13 @@ Brook: "can you generate the 2d drawings for a quote for solid surface (2) count
 - **260709 item "Solid surface tops":** (1) Top A 102" x 25" x 1-1/2", finished ends Left and Right, 102" x 4" backsplash, undermount sink, centerline 19" from the left end (1" overhang + half of the 36" sink base), with the note above; (1) Top B 98" x 25" x 1-1/2", right end finished, 98" x 4" backsplash, no sink. Finish unchosen.
 - Tests: `tests/test_ssquote.py` (14): the two 260709 tops, quote text, no cabinet/overhang words, the sheet contents, form round trip, the form page, validation, the midgrade note, PDF and text through the handlers, CLI.
 
+## 9.1 Printed type (Dec 5, 2026, Brook t855u)
+
+- **Minimum printed text size**, measured at the final placed scale on the page (after a drawing is fitted into a sheet or a packet, not before): **8 pt** for dimensions, labels, and notes; **7 pt absolute floor** for table fine print (column heads, and nothing smaller); titles 11–12 pt. Constants live in `cabgen/type.py` (`MIN_TEXT_PT`, `MIN_TEXT_FINE_PT`, `TITLE_PT`, `SHEET_TITLE_PT`).
+- Never shrink text below the floor. If a line does not fit: ellipsize or wrap, scale the drawing up, split it across pages, or drop a non-essential label.
+- Drawings are embedded as vector (SVG → PDF via rsvg-convert). If a raster must be placed (a photo, a site map), render it at **300 dpi or more at the placed size**. Page previews are 150 dpi.
+- `tests/test_min_text.py` generates Carpenter 2D, front view, existing-cabinet front view, Shelf 2D, the SS quote, and a shop drawing, then fails if PyMuPDF reports any span under 7 pt.
+
 ## 10. Status summary of features beyond section 9
 
 - BUILT: everything in sections 2 to 9 not tagged otherwise, including the Oct 30 work: finished height 33-1/2", drawer bottom label, unified widths + live cut list, 3D drawer boxes = front − 2, branding/title block, render, context notes, finish picker MVP, Email AR to me, Draft client email (test mode), plans dashboard.

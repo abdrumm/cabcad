@@ -5,6 +5,8 @@ from __future__ import annotations
 
 from typing import Optional
 
+from .type import MIN_TEXT
+
 
 def _esc(s: str) -> str:
     return (
@@ -60,7 +62,7 @@ class Svg:
             f'stroke-width="{sw}"{da}/>'
         )
 
-    def text(self, x, y, s, size=0.12, anchor="start", fill="black", rotate: Optional[float] = None,
+    def text(self, x, y, s, size=MIN_TEXT, anchor="start", fill="black", rotate: Optional[float] = None,
              weight="normal", family="DejaVu Sans, Verdana, sans-serif") -> None:
         tr = f' transform="rotate({rotate:.2f} {x:.4f} {y:.4f})"' if rotate is not None else ""
         self.parts.append(

@@ -20,16 +20,27 @@ from pathlib import Path
 from .client_sheet import (
     INK, M, PAGE_H, PAGE_W, Svg, front_elevation, palette_for,
 )
+from . import jobheader as jh
+from . import type as typ
 
 
 def render_front(job, date: str | None = None) -> Svg:
-    """The front elevation, alone, filling the sheet inside the margin."""
+    """The front elevation, alone, filling the sheet inside the margin.
+
+    A compact job-header strip sits at the bottom (Brook, t847u) at typ.MIN_TEXT.
+    No logo or title block (Brook, Nov 11).
+    """
     svg = Svg(PAGE_W, PAGE_H)
     svg.rect(M / 2, M / 2, PAGE_W - M, PAGE_H - M, fill="none", stroke=INK, sw=0.014)
     inset = 0.04
-    box = (M + inset, M + inset, PAGE_W - 2 * M - 2 * inset, PAGE_H - 2 * M - 2 * inset)
+    strip_h = typ.MIN_TEXT * 2 + 0.14
+    box = (M + inset, M + inset, PAGE_W - 2 * M - 2 * inset,
+           PAGE_H - 2 * M - 2 * inset - strip_h)
     with palette_for(job):
         front_elevation(svg, job, box)
+    hv = jh.from_settings(job.settings or {}, job.name or "")
+    jh.strip(svg, M + 0.12, PAGE_H - M - strip_h + typ.MIN_TEXT,
+             PAGE_W - 2 * M - 0.24, hv, size=typ.MIN_TEXT, fill=INK)
     return svg
 
 

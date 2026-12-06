@@ -20,6 +20,7 @@ from pathlib import Path
 
 from . import branding as br
 from . import hardware as hw
+from . import type as typ
 from .client_sheet import (
     DIM, INK, LAMTOP, M, PAGE_H, PAGE_W, SCALES, SOFT, WALL, Job, _fit, _hdim, _vdim,
     _wall_band, begin_sheet, sheet_zones,
@@ -135,7 +136,7 @@ def _notes_block(svg: Svg, notes, x: float, y: float, w: float, h: float) -> Non
 def _heading(svg: Svg, x: float, y: float, title: str, extra: str = "") -> None:
     svg.text(x, y, title, size=0.17, weight="bold", fill=INK)
     if extra:
-        svg.text(x + len(title) * 0.17 * 0.68 + 0.18, y, extra, size=0.1, fill=SOFT)
+        svg.text(x + len(title) * 0.17 * 0.68 + 0.18, y, extra, size=typ.MIN_TEXT, fill=SOFT)
 
 
 def _shade(color: str, k: float) -> str:
@@ -169,14 +170,14 @@ def _front_view(svg: Svg, sh: Shelf, pl: ShelfPlan, X, y0: float, s: float) -> f
     _heading(svg, X(0) - 0.55, y0 + 0.14, "FRONT VIEW", "bracket dimensions are rough, centre to centre")
     svg.rect(X(-3), y_top - 0.05, (sh.length + 6) * s, wall_y1 - y_top + 0.05, fill="#f4f6f8",
              stroke=br.RULE, sw=0.006)
-    svg.text(X(-3) + 0.06, wall_y1 - 0.06, "WALL", size=0.08, fill=SOFT)
+    svg.text(X(-3) + 0.06, wall_y1 - 0.06, "WALL", size=typ.MIN_TEXT, fill=SOFT)
     fill = hw.finish_color(sh.bracket_color)
     stem_w = max(sh.spec["thick"] * s, 0.012)
     for k, c in enumerate(pl.positions):
         _bracket_front(svg, sh, X(c), y_top + t, s, fill)
         svg.line(X(c), y_top - 0.12, X(c), y_top + t + leg + 0.1, stroke=SOFT, sw=0.005, dash="0.06,0.04")
-        svg.text(X(c), y_top + t + leg + 0.2, fmt_in(c), size=0.1, anchor="middle", weight="bold", fill=INK)
-        svg.text(X(c), y_top + t + 0.2, str(k + 1), size=0.11, anchor="middle", weight="bold", fill=INK)
+        svg.text(X(c), y_top + t + leg + 0.2, fmt_in(c), size=typ.MIN_TEXT, anchor="middle", weight="bold", fill=INK)
+        svg.text(X(c), y_top + t + 0.2, str(k + 1), size=typ.MIN_TEXT, anchor="middle", weight="bold", fill=INK)
     svg.rect(X(0), y_top, sh.length * s, t, fill=LAMTOP, stroke=INK, sw=0.01)
     if "L" in sh.edges:
         svg.line(X(0), y_top, X(0), y_top + t, stroke=br.NAVY, sw=0.03)
@@ -190,12 +191,12 @@ def _front_view(svg: Svg, sh: Shelf, pl: ShelfPlan, X, y0: float, s: float) -> f
     ydim = yb + 0.5
     xs = [0.0] + list(pl.positions) + [sh.length]
     for a, b in zip(xs, xs[1:]):
-        _hdim(svg, X(a), X(b), ydim, fmt_in(b - a), size=0.1, ext_to=yb + 0.05 if a else None)
+        _hdim(svg, X(a), X(b), ydim, fmt_in(b - a), size=typ.MIN_TEXT, ext_to=yb + 0.05 if a else None)
     svg.line(X(0), yb + 0.05, X(0), ydim, stroke=SOFT, sw=0.004)
     svg.line(X(sh.length), yb + 0.05, X(sh.length), ydim, stroke=SOFT, sw=0.004)
-    svg.text(X(sh.length) + 0.15, y_top + t / 2 + 0.04, f"{fmt_in(sh.total_thick)} thick", size=0.09, fill=DIM)
+    svg.text(X(sh.length) + 0.15, y_top + t / 2 + 0.04, f"{fmt_in(sh.total_thick)} thick", size=typ.MIN_TEXT, fill=DIM)
     svg.text(X(sh.length) + 0.15, y_top + t + leg / 2, f"{sh.spec['name'].replace('Rakks ', '')}",
-             size=0.09, fill=DIM)
+             size=typ.MIN_TEXT, fill=DIM)
     return ydim + 0.12
 
 
@@ -210,7 +211,7 @@ def _top_view(svg: Svg, sh: Shelf, pl: ShelfPlan, X, y0: float, s: float) -> flo
     svg.rect(X(0), Y(0), sh.length * s, sh.depth * s, fill=LAMTOP, stroke=INK, sw=0.01)
     for k, c in enumerate(pl.positions):
         svg.rect(X(c) - bw * s / 2, Y(0), bw * s, arm * s, fill="none", stroke=DIM, sw=0.008, dash="0.07,0.05")
-        svg.text(X(c) + bw * s / 2 + 0.06, Y(arm) - 0.04, str(k + 1), size=0.1, weight="bold", fill=INK)
+        svg.text(X(c) + bw * s / 2 + 0.06, Y(arm) - 0.04, str(k + 1), size=typ.MIN_TEXT, weight="bold", fill=INK)
         svg.line(X(c), Y(0) - 0.1, X(c), Y(sh.depth) + 0.1, stroke=SOFT, sw=0.004, dash="0.06,0.04")
     nv = br.NAVY
     if "F" in sh.edges:
@@ -222,9 +223,9 @@ def _top_view(svg: Svg, sh: Shelf, pl: ShelfPlan, X, y0: float, s: float) -> flo
     if "B" in sh.edges:
         svg.line(X(0), Y(0), X(sh.length), Y(0), stroke=nv, sw=0.035)
     mid = sh.length / 2
-    svg.text(X(mid), Y(sh.depth * 0.5) + 0.04, "shelf", size=0.1, anchor="middle", fill=DIM)
+    svg.text(X(mid), Y(sh.depth * 0.5) + 0.04, "shelf", size=typ.MIN_TEXT, anchor="middle", fill=DIM)
     # edge band marks
-    mark = lambda x, y, text, anchor="middle", rot=None: svg.text(x, y, text, size=0.085, anchor=anchor,
+    mark = lambda x, y, text, anchor="middle", rot=None: svg.text(x, y, text, size=typ.MIN_TEXT, anchor=anchor,
                                                                  fill=nv, weight="bold", rotate=rot)
     if "F" in sh.edges:
         mark(X(mid), Y(sh.depth) - 0.07, "EDGE BAND (F)")
@@ -236,16 +237,16 @@ def _top_view(svg: Svg, sh: Shelf, pl: ShelfPlan, X, y0: float, s: float) -> flo
         mark(X(mid), Y(0) + 0.14, "EDGE BAND (B)")
     # raw back edge note
     if "B" not in sh.edges:
-        svg.text(X(mid), y_wall - 0.2, "back edge to wall, raw", size=0.08, anchor="middle", fill=SOFT)
+        svg.text(X(mid), y_wall - 0.2, "back edge to wall, raw", size=typ.MIN_TEXT, anchor="middle", fill=SOFT)
     _hdim(svg, X(0), X(sh.length), Y(sh.depth) + 0.3, f"{fmt_in(sh.length)} overall", size=0.12,
           ext_to=Y(sh.depth) + 0.04)
-    _vdim(svg, X(0) - 0.32, Y(0), Y(sh.depth), fmt_in(sh.depth), size=0.11)
+    _vdim(svg, X(0) - 0.32, Y(0), Y(sh.depth), fmt_in(sh.depth), size=typ.MIN_TEXT)
     xr = X(sh.length) + 0.34
     if sh.depth > arm + 0.05:
-        _vdim(svg, xr, Y(0), Y(arm), f"{fmt_in(arm)} arm", size=0.09)
-        _vdim(svg, xr, Y(arm), Y(sh.depth), f"{fmt_in(sh.depth - arm)} past", size=0.09)
+        _vdim(svg, xr, Y(0), Y(arm), f"{fmt_in(arm)} arm", size=typ.MIN_TEXT)
+        _vdim(svg, xr, Y(arm), Y(sh.depth), f"{fmt_in(sh.depth - arm)} past", size=typ.MIN_TEXT)
     else:
-        _vdim(svg, xr, Y(0), Y(arm), f"{fmt_in(arm)} arm", size=0.09)
+        _vdim(svg, xr, Y(0), Y(arm), f"{fmt_in(arm)} arm", size=typ.MIN_TEXT)
     return Y(sh.depth) + 0.45
 
 
@@ -286,16 +287,16 @@ def _side_view(svg: Svg, sh: Shelf, box) -> None:
     svg.line(*P(tk, tk), *P(arm - tk, tk), stroke=INK, sw=0.005)
     svg.line(*P(tk, tk), *P(tk, leg - tk), stroke=INK, sw=0.005)
     tx, ty = P(arm / 2, h)
-    svg.text(tx, ty + 0.15, hw.rakks_sku(sh.bracket, sh.bracket_color), size=0.085, fill=DIM, anchor="middle")
-    _hdim(svg, X(0), wx, y_top - 0.22, f"{fmt_in(sh.depth)} deep", size=0.1, ext_to=y_top - 0.02)
+    svg.text(tx, ty + 0.15, hw.rakks_sku(sh.bracket, sh.bracket_color), size=typ.MIN_TEXT, fill=DIM, anchor="middle")
+    _hdim(svg, X(0), wx, y_top - 0.22, f"{fmt_in(sh.depth)} deep", size=typ.MIN_TEXT, ext_to=y_top - 0.02)
     ydim = yb + leg * ss + 0.32
     if sh.depth > arm + 0.05:
-        _hdim(svg, X(0), X(sh.depth - arm), ydim, f"{fmt_in(sh.depth - arm)} past arm", size=0.09)
-    _hdim(svg, X(max(sh.depth - arm, 0)), wx, ydim, f"{fmt_in(min(arm, sh.depth))} arm", size=0.09)
-    _vdim(svg, wx + 0.38, yb, yb + leg * ss, fmt_in(leg), size=0.09)
-    _vdim(svg, X(0) - 0.3, y_top, yb, fmt_in(sh.total_thick), size=0.09)
-    svg.text(X(0) + 0.05, y_top - 0.34, "FRONT", size=0.08, fill=SOFT)
-    svg.text(wx - 0.05, y_top - 0.34, "WALL", size=0.08, fill=SOFT, anchor="end")
+        _hdim(svg, X(0), X(sh.depth - arm), ydim, f"{fmt_in(sh.depth - arm)} past arm", size=typ.MIN_TEXT)
+    _hdim(svg, X(max(sh.depth - arm, 0)), wx, ydim, f"{fmt_in(min(arm, sh.depth))} arm", size=typ.MIN_TEXT)
+    _vdim(svg, wx + 0.38, yb, yb + leg * ss, fmt_in(leg), size=typ.MIN_TEXT)
+    _vdim(svg, X(0) - 0.3, y_top, yb, fmt_in(sh.total_thick), size=typ.MIN_TEXT)
+    svg.text(X(0) + 0.05, y_top - 0.34, "FRONT", size=typ.MIN_TEXT, fill=SOFT)
+    svg.text(wx - 0.05, y_top - 0.34, "WALL", size=typ.MIN_TEXT, fill=SOFT, anchor="end")
 
 
 def _edge_detail(svg: Svg, sh: Shelf, box) -> None:
@@ -331,58 +332,54 @@ def _edge_detail(svg: Svg, sh: Shelf, box) -> None:
     svg.line(x0 + run - 0.05, (top + bottom) / 2, x0 + run + 0.02, bottom + 0.05, stroke=INK, sw=0.008)
     lx = x0 + run + 0.3
     tag = lambda yy, text, tx, ty: (svg.line(tx, ty, lx - 0.04, yy, stroke=SOFT, sw=0.005),
-                                    svg.text(lx, yy + 0.035, text, size=0.095, fill=INK))
+                                    svg.text(lx, yy + 0.035, text, size=typ.MIN_TEXT, fill=INK))
     if sh.lam_top:
         tag(top - 0.05, "laminate, top", x0 + run * 0.7, top + lt / 2)
-        svg.text(lx, top + 0.09, sh.lam_grade, size=0.08, fill=SOFT)
-        svg.text(lx, top + 0.19, f"about {_thk(sh.lam_t)}, inferred", size=0.075, fill=SOFT)
+        svg.text(lx, top + 0.09, sh.lam_grade, size=typ.MIN_TEXT, fill=SOFT)
+        svg.text(lx, top + 0.19, f"about {_thk(sh.lam_t)}, inferred", size=typ.MIN_TEXT, fill=SOFT)
     tag((core_y0 + core_y1) / 2, f"{fmt_in(sh.thick)} {sh.core.lower()}", x0 + run * 0.6, (core_y0 + core_y1) / 2)
     if sh.lam_bottom:
         tag(bottom + 0.12, "laminate, bottom", x0 + run * 0.7, bottom - lt / 2)
     if "F" in sh.edges:
         svg.line(x0 - band_w / 2, bottom, x0 - band_w / 2, bottom + 0.3, stroke=SOFT, sw=0.005)
-        svg.text(x0 - band_w / 2, bottom + 0.42, "edge band, front", size=0.095, fill=INK)
+        svg.text(x0 - band_w / 2, bottom + 0.42, "edge band, front", size=typ.MIN_TEXT, fill=INK)
         svg.text(x0 - band_w / 2, bottom + 0.56, "(also left and right)" if sh.edges != "F" else "",
-                 size=0.085, fill=SOFT)
-    _vdim(svg, bx + 0.28, top, bottom, fmt_in(sh.total_thick), size=0.1, ext_to=x0 - (band_w if "F" in sh.edges else 0) - 0.04)
+                 size=typ.MIN_TEXT, fill=SOFT)
+    _vdim(svg, bx + 0.28, top, bottom, fmt_in(sh.total_thick), size=typ.MIN_TEXT, ext_to=x0 - (band_w if "F" in sh.edges else 0) - 0.04)
 
 
 def _bracket_table(svg: Svg, sh: Shelf, pl: ShelfPlan, x: float, y: float, w: float) -> None:
-    svg.text(x, y + 0.12, "BRACKET SCHEDULE", size=0.11, weight="bold", fill=br.NAVY)
+    svg.text(x, y + 0.12, "BRACKET SCHEDULE", size=typ.MIN_TEXT, weight="bold", fill=br.NAVY)
     svg.line(x, y + 0.17, x + w, y + 0.17, stroke=br.RULE, sw=0.006)
     cols = (0.0, 0.32, 1.12, 1.82)
     for c, h in zip(cols, ("#", "from left", "from right", "to next")):
-        svg.text(x + c, y + 0.33, h, size=0.07, fill=SOFT)
+        svg.text(x + c, y + 0.33, h, size=typ.MIN_TEXT, fill=SOFT)
     step = min(0.17, 1.75 / max(pl.count, 1))
     for i, c in enumerate(pl.positions):
         yy = y + 0.5 + i * step
-        svg.text(x + cols[0], yy, str(i + 1), size=0.085, weight="bold", fill=INK)
-        svg.text(x + cols[1], yy, fmt_in(c), size=0.085, fill=INK)
-        svg.text(x + cols[2], yy, fmt_in(sh.length - c), size=0.085, fill=INK)
+        svg.text(x + cols[0], yy, str(i + 1), size=typ.MIN_TEXT, weight="bold", fill=INK)
+        svg.text(x + cols[1], yy, fmt_in(c), size=typ.MIN_TEXT, fill=INK)
+        svg.text(x + cols[2], yy, fmt_in(sh.length - c), size=typ.MIN_TEXT, fill=INK)
         if i < len(pl.spacings):
-            svg.text(x + cols[3], yy, fmt_in(pl.spacings[i]), size=0.085, fill=INK)
-    svg.text(x, y + 0.5 + pl.count * step + 0.04, "rough, centre of bracket", size=0.07, fill=SOFT)
+            svg.text(x + cols[3], yy, fmt_in(pl.spacings[i]), size=typ.MIN_TEXT, fill=INK)
+    svg.text(x, y + 0.5 + pl.count * step + 0.04, "rough, centre of bracket", size=typ.MIN_TEXT, fill=SOFT)
 
 
 def _right_column(svg: Svg, sh: Shelf, pl: ShelfPlan, x: float, y: float, w: float, y_end: float) -> None:
     """HARDWARE table, the installer note, then the legend."""
     lines = hardware_lines(sh, pl)
-    yb = hardware_table(svg, lines, x, y, w, max_h=max(1.5, (y_end - y) - 1.9))
-    yb = note_block(svg, "INSTALLER NOTE:", hw.INSTALLER_NOTE, x, yb + 0.1, w, size=0.088)
+    yb = hardware_table(svg, lines, x, y, w)
+    yb = note_block(svg, "INSTALLER NOTE:", hw.INSTALLER_NOTE, x, yb + 0.1, w, size=typ.MIN_TEXT)
     # legend
     ly = yb + 0.12
     nv = br.NAVY
     svg.line(x, ly + 0.05, x + 0.3, ly + 0.05, stroke=nv, sw=0.035)
-    svg.text(x + 0.38, ly + 0.08, "edge band", size=0.085, fill=DIM)
+    svg.text(x + 0.38, ly + 0.08, "edge band", size=typ.MIN_TEXT, fill=DIM)
     svg.rect(x + 1.4, ly, 0.3, 0.1, fill="none", stroke=DIM, sw=0.008, dash="0.07,0.05")
-    svg.text(x + 1.78, ly + 0.08, "bracket under the shelf", size=0.085, fill=DIM)
-    from .rakks_model import HOLE_DIA, HOLE_FROM_END, HOLE_PAIR
-    sp = sh.spec
-    note_block(svg, "BRACKET:", (f"{hw.rakks_sku(sh.bracket, sh.bracket_color)}, two T-extrusions "
-               f"({fmt_in(sp['width'])} flange, {fmt_in(sp['stem_h'])} stem, {sp['thick']:g}\" thick) mitered at the "
-               f"corner. Holes, 4 in the wall leg and 4 in the arm: 5/16\" dia. for 1/4\" screws, a pair "
-               f"{fmt_in(HOLE_PAIR)} apart across the flange, rows {fmt_in(HOLE_FROM_END)} in from each end "
-               "(Rakks CAD sheet)."), x, ly + 0.3, w, size=0.088)
+    svg.text(x + 1.78, ly + 0.08, "bracket under the shelf", size=typ.MIN_TEXT, fill=DIM)
+    # The long BRACKET CAD paragraph used to follow the legend. At 8 pt it
+    # overflowed into BUILD notes and the bracket schedule, so it is omitted
+    # here; hole spacing is on the Rakks CAD sheet and in the 3D/STEP notes.
 
 
 # --------------------------------------------------------------------------- page
@@ -446,7 +443,7 @@ def write_shelf(sh: Shelf, out_dir: Path, stem: str | None = None, png: bool = F
     out = {"svg": svg_path, "pdf": pdf, "plan": pl}
     if png:
         png_path = svg_path.with_suffix(".png")
-        subprocess.run([rsvg, "-f", "png", "-d", "110", "-p", "110", "-b", "white", "-o",
+        subprocess.run([rsvg, "-f", "png", "-d", str(typ.PREVIEW_DPI), "-p", str(typ.PREVIEW_DPI), "-b", "white", "-o",
                         str(png_path), str(svg_path)], check=True, capture_output=True)
         out["png"] = png_path
     out["parts_md"] = out_dir / f"{stem}-parts.md"

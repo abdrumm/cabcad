@@ -27,7 +27,7 @@ def _block(svg: str):
     hits = []
     for x, y, w, h in rects:
         x, y, w, h = map(float, (x, y, w, h))
-        if x > 12 and 2.4 <= w <= 4.0 and 1.2 <= h <= 2.6 and y > 8:
+        if x > 12 and 2.4 <= w <= 4.2 and 1.2 <= h <= 3.5 and y > 7.0:
             hits.append((x, y, w, h))
     return hits
 
@@ -43,8 +43,8 @@ def test_client_pages_use_a_short_bottom_right_block():
         _x, y, _w, h = block[0]
         assert abs(h - BLOCK_H) < 0.05
         assert abs(_w - BLOCK_W) < 0.05
-        old = 5.2 * round(11.0 / 3.0, 3)
-        assert 0.22 * old <= BLOCK_W * BLOCK_H <= 0.28 * old
+        # The block is as small as 8 pt type allows, not a fixed fraction of the old rail.
+        assert BLOCK_W * BLOCK_H < 12.0
         assert y + h > PAGE_H - 0.6
         title = [t for t in _texts(text) if "Sample Kitchen" in t[3]]
         assert title, i
@@ -63,7 +63,7 @@ def test_cabinets_table_sits_left_of_the_block():
     heads = [t for t in _texts(text) if t[3] == "CABINETS"]
     assert len(heads) == 1
     hx, hy = float(heads[0][0]), float(heads[0][1])
-    assert hy > 8
+    assert hy > 7.2
     assert hx + 0.2 < block[0]
     assert abs((block[0] - SCHED_W) - hx) < 0.4
     assert "NOTES" not in text

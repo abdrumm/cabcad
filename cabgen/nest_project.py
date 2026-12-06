@@ -33,6 +33,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .parts import Part, build_parts
+from . import type as typ
 from .svg import Svg, hatch
 from .units import fmt_in
 
@@ -717,17 +718,17 @@ def sheet_page(sheet: Sheet, group: Group, title: str, page: int, pages: int, he
     for i, s in enumerate(sheet.strips):
         cy = Y(s.y + s.width / 2)
         svg.text(ox - 0.12, cy + 0.02, _strip_name(i), size=0.16, anchor="end", weight="bold")
-        svg.text(ox - 0.12, cy + 0.18, _sz(s.width), size=0.09, anchor="end", fill=HAIR)
-    svg.text(X(L / 2), oy - 0.08, f'{L:g}"  (8 ft)', size=0.11, anchor="middle", fill=HAIR)
-    svg.text(X(L) + 0.1, Y(W / 2), f'{W:g}"', size=0.11, fill=HAIR)
+        svg.text(ox - 0.12, cy + 0.18, _sz(s.width), size=typ.MIN_TEXT, anchor="end", fill=HAIR)
+    svg.text(X(L / 2), oy - 0.08, f'{L:g}"  (8 ft)', size=typ.MIN_TEXT, anchor="middle", fill=HAIR)
+    svg.text(X(L) + 0.1, Y(W / 2), f'{W:g}"', size=typ.MIN_TEXT, fill=HAIR)
 
     # scale bar: 0 to 4 ft
     bx, by = ox, Y(W) + 0.35
     for f in range(4):
         svg.rect(bx + f * 12 * SCALE, by, 12 * SCALE, 0.08,
                  fill=INK if f % 2 == 0 else "#ffffff", stroke=INK, sw=0.008)
-        svg.text(bx + f * 12 * SCALE, by + 0.25, f"{f}'", size=0.1, anchor="middle")
-    svg.text(bx + 48 * SCALE, by + 0.25, "4'", size=0.1, anchor="middle")
+        svg.text(bx + f * 12 * SCALE, by + 0.25, f"{f}'", size=typ.MIN_TEXT, anchor="middle")
+    svg.text(bx + 48 * SCALE, by + 0.25, "4'", size=typ.MIN_TEXT, anchor="middle")
     svg.text(bx + 48 * SCALE + 0.3, by + 0.08,
              f"SCALE {SCALE_TEXT} on 11x17 - print at 100% (actual size)", size=0.12, weight="bold")
 
@@ -735,16 +736,16 @@ def sheet_page(sheet: Sheet, group: Group, title: str, page: int, pages: int, he
     lx, ly = X(L) + 0.6, oy + 0.1
     svg.text(lx, ly, "LEGEND", size=0.13, weight="bold")
     svg.rect(lx, ly + 0.15, 0.35, 0.2, fill=fill, stroke=INK, sw=0.01)
-    svg.text(lx + 0.45, ly + 0.3, "part: label, width x length", size=0.1)
+    svg.text(lx + 0.45, ly + 0.3, "part: label, width x length", size=typ.MIN_TEXT)
     svg.rect(lx, ly + 0.5, 0.35, 0.2, fill="#f4f4f4", stroke="#888", sw=0.008, dash="0.06,0.04")
-    svg.text(lx + 0.45, ly + 0.65, f"offcut to keep (>= {_sz(MIN_OFFCUT)}\")", size=0.1)
+    svg.text(lx + 0.45, ly + 0.65, f"offcut to keep (>= {_sz(MIN_OFFCUT)}\")", size=typ.MIN_TEXT)
     hatch(svg, lx, ly + 0.85, 0.35, 0.2, spacing=0.05, sw=0.006, stroke="#999")
     svg.rect(lx, ly + 0.85, 0.35, 0.2, stroke="#999", sw=0.006)
-    svg.text(lx + 0.45, ly + 1.0, "scrap", size=0.1)
-    svg.text(lx, ly + 1.3, "T = turned 90 degrees", size=0.1)
-    svg.text(lx, ly + 1.48, "A, B ... = rip strips, top down", size=0.1)
-    svg.text(lx, ly + 1.66, "B1-GL = base 1, gable left", size=0.1)
-    svg.text(lx, ly + 1.84, "U2-DR = upper 2, door right", size=0.1)
+    svg.text(lx + 0.45, ly + 1.0, "scrap", size=typ.MIN_TEXT)
+    svg.text(lx, ly + 1.3, "T = turned 90 degrees", size=typ.MIN_TEXT)
+    svg.text(lx, ly + 1.48, "A, B ... = rip strips, top down", size=typ.MIN_TEXT)
+    svg.text(lx, ly + 1.66, "B1-GL = base 1, gable left", size=typ.MIN_TEXT)
+    svg.text(lx, ly + 1.84, "U2-DR = upper 2, door right", size=typ.MIN_TEXT)
 
     # cut order below the sheet, in columns
     steps = cut_steps(sheet)
@@ -761,7 +762,7 @@ def sheet_page(sheet: Sheet, group: Group, title: str, page: int, pages: int, he
         svg.text(m + 0.1 + col * col_w, top + (row + 1) * line_h,
                  line[:95], size=size, family="DejaVu Sans Mono, monospace")
     from . import jobheader as jh
-    jh.strip(svg, m + 0.1, PAGE_H - m - 0.34, PAGE_W - 2 * m - 0.2, header or {}, size=0.11, fill=INK)
+    jh.strip(svg, m + 0.1, PAGE_H - m - 0.34, PAGE_W - 2 * m - 0.2, header or {}, size=typ.MIN_TEXT, fill=INK)
     return svg
 
 

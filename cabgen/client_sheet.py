@@ -29,6 +29,7 @@ from .hardware import kitchen_hardware
 from .hardware_sheet import hardware_table, note_block
 from .svg import Svg, hatch
 from .units import fmt_in
+from . import type as typ
 
 PAGE_W, PAGE_H = 17.0, 11.0          # tabloid, landscape
 M = 0.4
@@ -247,8 +248,10 @@ def _shade(hex_color: str, k: float) -> str:
     return f"#{r:02x}{g:02x}{b:02x}"
 
 
-def _hdim(svg: Svg, x1, x2, y, text, size=0.1, ext_to=None):
+def _hdim(svg: Svg, x1, x2, y, text, size=None, ext_to=None):
     """Horizontal dimension at paper y, with ticks and optional extension lines."""
+    if size is None:
+        size = typ.MIN_TEXT
     if ext_to is not None:
         for x in (x1, x2):
             svg.line(x, ext_to, x, y + (0.05 if y > ext_to else -0.05), stroke=SOFT, sw=0.004)
@@ -260,7 +263,9 @@ def _hdim(svg: Svg, x1, x2, y, text, size=0.1, ext_to=None):
     svg.text((x1 + x2) / 2, y - 0.04, text, size=size, anchor="middle", fill=DIM)
 
 
-def _vdim(svg: Svg, x, y1, y2, text, size=0.1, ext_to=None):
+def _vdim(svg: Svg, x, y1, y2, text, size=None, ext_to=None):
+    if size is None:
+        size = typ.MIN_TEXT
     if ext_to is not None:
         for y in (y1, y2):
             svg.line(ext_to, y, x + (0.05 if x > ext_to else -0.05), y, stroke=SOFT, sw=0.004)
@@ -274,9 +279,9 @@ def _vdim(svg: Svg, x, y1, y2, text, size=0.1, ext_to=None):
 
 
 def _heading(svg: Svg, x, y, title, scale_words=""):
-    svg.text(x, y, title, size=0.19, weight="bold", fill=INK)
+    svg.text(x, y, title, size=typ.SHEET_TITLE, weight="bold", fill=INK)
     if scale_words:
-        svg.text(x + len(title) * 0.19 * 0.7 + 0.2, y, f"scale {scale_words}", size=0.12, fill=SOFT)
+        svg.text(x + len(title) * typ.SHEET_TITLE * 0.7 + 0.2, y, f"scale {scale_words}", size=typ.MIN_TEXT, fill=SOFT)
 
 
 def _wall_band(svg: Svg, x, y, w, h):
@@ -355,12 +360,12 @@ def front_elevation(svg: Svg, job: Job, box) -> None:
         for c in job.bases:
             _hdim(svg, X(c.x), X(c.x + c.params.width), y, fmt_in(c.params.width), size=0.12)
         if job.filler:
-            _hdim(svg, X(job.filler[0]), X(job.filler[1]), y, "", size=0.07)
+            _hdim(svg, X(job.filler[0]), X(job.filler[1]), y, "", size=typ.MIN_TEXT)
         _hdim(svg, X(span_b[0]), X(span_b[1]), y + 0.42, "bases " + ft_in(span_b[1] - span_b[0]),
               size=0.13)
         if existing and job.counter:
             ct = job.counter
-            _hdim(svg, X(ct.x0), X(ct.x1), y + 0.84, "top " + fmt_in(ct.length), size=0.13)
+            _hdim(svg, X(ct.x0), X(ct.x1), y + 0.96, "top " + fmt_in(ct.length), size=0.13)
             # Finished-end ticks at open ends of the top
             top_z = ct.top_z
             for open_end, x in ((ct.left_open, ct.x0), (ct.right_open, ct.x1)):
@@ -371,14 +376,14 @@ def front_elevation(svg: Svg, job: Job, box) -> None:
             sink_x = float((job.settings or {}).get("sink_x") or 0)
             if sink_x > 0:
                 sx = X(ct.x0 + sink_x)
-                svg.line(sx, Z(top_z) - 0.55, sx, Z(0) - 0.1, stroke=INK, sw=0.01, dash="0.08,0.06")
-                svg.text(sx + 0.08, Z(top_z) - 0.38, "CL SINK", size=0.09, weight="bold", fill=INK)
-                _hdim(svg, X(ct.x0), sx, Z(top_z) - 0.58, fmt_in(sink_x), size=0.10)
+                svg.line(sx, Z(top_z) - 0.72, sx, Z(0) - 0.1, stroke=INK, sw=0.01, dash="0.08,0.06")
+                svg.text(sx + 0.08, Z(top_z) - 0.48, "CL SINK", size=typ.MIN_TEXT, weight="bold", fill=INK)
+                _hdim(svg, X(ct.x0), sx, Z(top_z) - 0.72, fmt_in(sink_x))
         if existing:
             # Second, on-drawing label so the sheet cannot be mistaken for shop work.
             mid = (span_b[0] + span_b[1]) / 2
-            label_y = floor + (1.72 if job.counter else 1.15)
-            svg.text(X(mid), label_y, "EXISTING CABINETS", size=0.16, anchor="middle",
+            label_y = floor + (1.95 if job.counter else 1.25)
+            svg.text(X(mid), label_y, "EXISTING CABINETS", size=typ.TITLE, anchor="middle",
                      weight="bold", fill=INK)
     if span_u:
         utop = max(c.z + c.params.height for c in job.uppers)
@@ -446,7 +451,7 @@ def plan_view(svg: Svg, job: Job, box) -> None:
             svg.text(X(c.x + p.width / 2), Y(c.y + p.depth * 0.28) + 0.05, job.codes[c.name], size=0.15,
                      anchor="middle", weight="bold", fill=INK)
         svg.text(X(ct.x0 + ct.length / 2), Y(ct.y_back - ct.depth * 0.62), f"{ct.code} countertop",
-                 size=0.11, anchor="middle", fill=DIM)
+                 size=typ.MIN_TEXT, anchor="middle", fill=DIM)
     for c in job.uppers:
         p = c.params
         svg.rect(X(c.x), Y(c.y + p.depth), p.width * s, p.depth * s, fill="none", stroke=SOFT,
@@ -657,10 +662,10 @@ def schedule(svg: Svg, job: Job, box) -> None:
         cols = [("Tag", 0.0), ("Style", 0.42), ("Width", width_x), ("Height", height_x), ("Depth", depth_x)]
         y = by + 0.32
         for name, dx in cols:
-            svg.text(bx + dx, y, name, size=0.08, weight="bold", fill=SOFT)
+            svg.text(bx + dx, y, name, size=typ.MIN_TEXT_FINE, weight="bold", fill=SOFT)
         svg.line(bx, y + 0.04, bx + bw, y + 0.04, stroke="#c9ced4", sw=0.005)
-        line_h = min(0.15, room / max(1, len(rows)))
-        size = 0.10 if line_h >= 0.13 else 0.09
+        line_h = max(typ.MIN_TEXT * 1.45, min(0.18, room / max(1, len(rows))))
+        size = typ.MIN_TEXT
         for row in rows:
             y += line_h
             for (name, dx), val in zip(cols, row):
@@ -668,14 +673,14 @@ def schedule(svg: Svg, job: Job, box) -> None:
         return
     # a long job: two columns, the size as W x H x D, the style without its row word
     half = math.ceil(len(rows) / 2)
-    line_h = min(0.15, room / max(1, half))
-    size = min(0.10, max(0.085, line_h * 0.7))
+    line_h = max(typ.MIN_TEXT * 1.45, min(0.18, room / max(1, half)))
+    size = typ.MIN_TEXT
     colw = bw / 2
     for k in range(2):
         x0 = bx + k * colw
         y = by + 0.32
         for name, dx in (("Tag", 0.0), ("Style", 0.38), ("W x H x D", max(0.9, colw - 1.25))):
-            svg.text(x0 + dx, y, name, size=0.08, weight="bold", fill=SOFT)
+            svg.text(x0 + dx, y, name, size=typ.MIN_TEXT_FINE, weight="bold", fill=SOFT)
         svg.line(x0, y + 0.06, x0 + colw - 0.15, y + 0.06, stroke="#c9ced4", sw=0.006)
         for tag, label, w, h, d in rows[k * half:(k + 1) * half]:
             y += line_h
@@ -695,11 +700,10 @@ def _fit(text: str, size: float, width: float) -> str:
     return text if len(text) <= room else text[:room - 1].rstrip() + "\u2026"
 
 
-# Identity block, bottom right. The 44d9aa1 block was 5.2 in wide and a third
-# of the sheet tall (19.1 sq in). This one is half that width and about a
-# quarter of that area: 2.6 x 2.05 in (it grew for the job header).
-BLOCK_W = 2.6
-BLOCK_H = 2.05
+# Identity block, bottom right. Sized so every line meets typ.MIN_TEXT (8 pt)
+# at 100% print. The older 2.6 x 2.05 in box forced 3–5 pt labels.
+BLOCK_W = 4.05
+BLOCK_H = 2.95
 # Cabinets table sits immediately left of that block, same bottom edge.
 SCHED_W = 5.85
 SCHED_GAP = 0.12
@@ -717,11 +721,16 @@ def sheet_zones() -> tuple[tuple[float, float, float, float], tuple[float, float
     return (ux, uy, uw, uh), (lx, ly, lw, max(lh, 0.5))
 
 
-def _fit_line(text: str, width: float, max_size: float = 0.16, min_size: float = 0.085) -> tuple[str, float]:
-    """One line. Shrink the type until it fits, then ellipsize. The line never wraps."""
-    size = max_size
-    while size > min_size + 1e-9 and len(text) * size * 0.56 > width:
+def _fit_line(text: str, width: float, max_size: float = typ.SHEET_TITLE,
+              min_size: float | None = None) -> tuple[str, float]:
+    """One line. Never shrink below typ.MIN_TEXT; ellipsize if it still does not fit."""
+    floor = typ.MIN_TEXT if min_size is None else max(min_size, typ.MIN_TEXT)
+    size = max(max_size, floor)
+    while size > floor + 1e-9 and len(text) * size * 0.56 > width:
         size = round(size - 0.005, 3)
+        if size < floor:
+            size = floor
+            break
     if len(text) * size * 0.56 > width:
         text = _fit(text, size, width)
     return text, size
@@ -729,20 +738,23 @@ def _fit_line(text: str, width: float, max_size: float = 0.16, min_size: float =
 
 def _identity_block(svg: Svg, job: Job, date: str, drawing: str, page: str,
                     cabinets: str | None, scale: str | None = None) -> None:
-    """Small title block. Type stays at a readable size; the box is the part that shrank."""
+    """Bottom-right identity block. Every line is at least typ.MIN_TEXT (8 pt)."""
     from . import branding as br
+    from . import jobheader as jh
     x = PAGE_W - M - BLOCK_W
     y = PAGE_H - M - BLOCK_H
     w, h = BLOCK_W, BLOCK_H
-    pad = 0.07
+    pad = 0.08
+    label_s = typ.MIN_TEXT
+    value_s = typ.MIN_TEXT
     svg.rect(x, y, w, h, fill="#ffffff", stroke=br.RULE, sw=0.008)
     svg.line(x, y, x + w, y, stroke=br.NAVY, sw=0.022)
-    logo_h = 0.22
+    logo_h = 0.24
     logo_w = logo_h * 2860 / 960
-    svg.group(br.logo_svg(x + w - pad - logo_w, y + 0.04, logo_h))
+    svg.group(br.logo_svg(x + w - pad - logo_w, y + 0.05, logo_h))
     inner = w - 2 * pad - logo_w - 0.06
-    draw, draw_size = _fit_line(drawing, inner, max_size=0.11, min_size=0.08)
-    svg.text(x + pad, y + 0.17, draw, size=draw_size, weight="bold", fill=br.INK)
+    draw, draw_size = _fit_line(drawing, inner, max_size=typ.TITLE, min_size=typ.MIN_TEXT)
+    svg.text(x + pad, y + 0.22, draw, size=draw_size, weight="bold", fill=br.INK)
     st = job.settings or {}
     raw = (job.name or "").strip()
     if raw.lower() == "cabinet group":
@@ -754,43 +766,65 @@ def _identity_block(svg: Svg, job: Job, date: str, drawing: str, page: str,
         kind = "laminate" if job.counter.kind == "laminate" else "solid surface"
     facts = [
         ("DATE", date),
-        ("REV", st.get("rev") or "\u2014"),
+        ("REV", st.get("rev") or "—"),
         ("SHEET", sheet),
         ("SCALE", scale or "per view"),
         ("QTY", cabinets or f"{nb + nu} ({nb} base, {nu} upper)"),
-        st.get("block_last") or ("COUNTER", kind),   # a shelf sheet swaps this one
+        st.get("block_last") or ("COUNTER", kind),
     ]
-    # Job header on every sheet (Brook, t847u): Job #, Line, Client, Project, install address and
-    # site contact. Whatever is not known prints TBD.
-    from . import jobheader as jh
     hv = jh.from_settings(st, raw)
-    lab = 0.40
+    lab = 0.62
     half = (w - 2 * pad) / 2
-    ry = y + 0.35
-    svg.text(x + pad, ry, "JOB #", size=0.048, fill=br.SOFT)
-    svg.text(x + pad + lab - 0.06, ry, _fit(jh.tbd(hv["job_no"]), 0.078, half - lab), size=0.078,
-             weight="bold", fill=br.INK)
-    svg.text(x + pad + half, ry, "LINE", size=0.048, fill=br.SOFT)
-    svg.text(x + pad + half + 0.30, ry, _fit(jh.tbd(hv["line"]), 0.078, half - 0.30), size=0.078,
-             weight="bold", fill=br.INK)
-    for label, value, mx in (("CLIENT", hv["client"], 0.072), ("PROJECT", hv["project"], 0.072),
-                             ("ADDRESS", hv["address"], 0.068),
-                             ("CONTACT", jh.contact_text(hv["site_contact"], hv["site_phone"]), 0.068)):
-        ry += 0.165
-        shown, size = _fit_line(jh.tbd(value), w - 2 * pad - lab, max_size=mx, min_size=0.052)
-        svg.text(x + pad, ry, label, size=0.048, fill=br.SOFT)
-        svg.text(x + pad + lab, ry, shown, size=size, weight="bold", fill=br.INK)
+    ry = y + 0.46
+    row = 0.20
+    svg.text(x + pad, ry, "JOB #", size=label_s, fill=br.SOFT)
+    svg.text(x + pad + lab - 0.12, ry, _fit(jh.tbd(hv["job_no"]), value_s, half - lab + 0.12),
+             size=value_s, weight="bold", fill=br.INK)
+    svg.text(x + pad + half, ry, "LINE", size=label_s, fill=br.SOFT)
+    svg.text(x + pad + half + 0.42, ry, _fit(jh.tbd(hv["line"]), value_s, half - 0.42),
+             size=value_s, weight="bold", fill=br.INK)
+    def _value_lines(text, width):
+        words = jh.tbd(text).split()
+        lines, cur = [], ""
+        for word in words:
+            trial = f"{cur} {word}".strip()
+            if cur and len(trial) * value_s * 0.56 > width:
+                lines.append(cur)
+                cur = word
+            else:
+                cur = trial
+        if cur:
+            lines.append(cur)
+        return lines or [jh.TBD]
+
+    val_w = w - 2 * pad - lab
+    for label, value, may_wrap in (("CLIENT", hv["client"], False), ("PROJECT", hv["project"], False),
+                                   ("ADDRESS", hv["address"], True),
+                                   ("CONTACT", jh.contact_text(hv["site_contact"], hv["site_phone"]), True)):
+        ry += row
+        svg.text(x + pad, ry, label, size=label_s, fill=br.SOFT)
+        if may_wrap:
+            lines = _value_lines(value, val_w)
+            svg.text(x + pad + lab, ry, lines[0], size=value_s, weight="bold", fill=br.INK)
+            for extra in lines[1:]:
+                ry += typ.MIN_TEXT * 1.15
+                svg.text(x + pad + lab, ry, extra, size=value_s, weight="bold", fill=br.INK)
+        else:
+            shown, size = _fit_line(jh.tbd(value), val_w, max_size=value_s, min_size=typ.MIN_TEXT)
+            svg.text(x + pad + lab, ry, shown, size=size, weight="bold", fill=br.INK)
     col_w = (w - 2 * pad) / 2
+    yy0 = ry + 0.28
     for i, (label, value) in enumerate(facts):
-        col, row = i % 2, i // 2
+        col, r = i % 2, i // 2
         xx = x + pad + col * col_w
-        yy = y + 1.20 + row * 0.15
-        svg.text(xx, yy, label, size=0.048, fill=br.SOFT)
-        svg.text(xx + 0.34, yy, _fit(str(value), 0.072, col_w - 0.36), size=0.072,
+        yy = yy0 + r * row
+        svg.text(xx, yy, label, size=label_s, fill=br.SOFT)
+        svg.text(xx + 0.52, yy, _fit(str(value), value_s, col_w - 0.54), size=value_s,
                  weight="bold", fill=br.INK)
-    svg.text(x + pad, y + h - 0.32, br.COMPANY, size=0.065, weight="bold", fill=br.NAVY)
-    svg.text(x + pad, y + h - 0.20, br.STREET, size=0.055, fill=br.SOFT)
-    svg.text(x + pad, y + h - 0.09, f"{br.CITY}  {br.PHONE}", size=0.055, fill=br.SOFT)
+    svg.text(x + pad, y + h - 0.42, br.COMPANY, size=typ.MIN_TEXT, weight="bold", fill=br.NAVY)
+    svg.text(x + pad, y + h - 0.26, br.STREET, size=typ.MIN_TEXT, fill=br.SOFT)
+    svg.text(x + pad, y + h - 0.10, f"{br.CITY}  {br.PHONE}", size=typ.MIN_TEXT, fill=br.SOFT)
+
 
 
 def begin_sheet(svg: Svg, job: Job, date: str, drawing: str, page: str = "",
@@ -947,16 +981,16 @@ def detail_page(job: Job, style: str, cabs: list, date: str, page: str) -> Svg:
     if p.is_microwave:
         lo = p.case_bottom_z + p.carcass_thk
         _vdim(svg, X(0) - 0.3, Z(lo), Z(lo + p.mw_opening_h), f"opening {fmt_in(p.mw_opening_h)}",
-              size=0.11, ext_to=X(0) - 0.03)
+              size=typ.MIN_TEXT, ext_to=X(0) - 0.03)
     _hdim(svg, X(0), X(W), Z(0) + 0.35, f"W = {fmt_in(W)}", size=0.13, ext_to=Z(0) + 0.03)
     _vdim(svg, X(W) + 0.35, Z(0), Z(H), f"H = {fmt_in(H)}", size=0.13, ext_to=X(W) + 0.03)
     if p.has_toe_kick:
-        _vdim(svg, X(0) - 0.3, Z(0), Z(p.toe_kick_h), fmt_in(p.toe_kick_h), size=0.11, ext_to=X(0) - 0.03)
+        _vdim(svg, X(0) - 0.3, Z(0), Z(p.toe_kick_h), fmt_in(p.toe_kick_h), size=typ.MIN_TEXT, ext_to=X(0) - 0.03)
     if p.drawers == 1 and p.drawer_front_h and p.doors:
         fronts = [b for b in boxes if "Drawer front" in b.name or "False front" in b.name]
         top = max(b.pos[2] + b.size[2] for b in fronts)
         bot = min(b.pos[2] for b in fronts)
-        _vdim(svg, X(0) - 0.3, Z(bot), Z(top), fmt_in(top - bot), size=0.11, ext_to=X(0) - 0.03)
+        _vdim(svg, X(0) - 0.3, Z(bot), Z(top), fmt_in(top - bot), size=typ.MIN_TEXT, ext_to=X(0) - 0.03)
 
     sx0 = ux + front_col + 0.55
     _heading(svg, ux + front_col, uy + 0.18, "SIDE")
@@ -965,7 +999,7 @@ def detail_page(job: Job, style: str, cabs: list, date: str, page: str) -> Svg:
     _hdim(svg, SY(-0.75), SY(p.depth), Z(0) + 0.35, f"D = {fmt_in(D)}", size=0.13, ext_to=Z(0) + 0.03)
     if p.has_toe_kick and p.toe_kick_recess > 0:
         _hdim(svg, SY(-p.toe_kick_recess), SY(0), Z(0) + 0.62,
-              f"kick {fmt_in(p.toe_kick_recess)}", size=0.11, ext_to=Z(0) + 0.03)
+              f"kick {fmt_in(p.toe_kick_recess)}", size=typ.MIN_TEXT, ext_to=Z(0) + 0.03)
     _vdim(svg, SY(p.depth) + 0.35, Z(0), Z(H), fmt_in(H), size=0.12, ext_to=SY(p.depth) + 0.03)
 
     iso_view(svg, lone, (ux + uw - iso_w, uy, iso_w, ortho_h),
@@ -977,7 +1011,7 @@ def detail_page(job: Job, style: str, cabs: list, date: str, page: str) -> Svg:
     TY = lambda y: ty0 + (p.depth - y) * st
     _ortho(svg, boxes, "top", XT, TY)
     _hdim(svg, XT(0), XT(W), TY(-0.75) + 0.32, f"W = {fmt_in(W)}", size=0.12, ext_to=TY(-0.75) + 0.03)
-    _vdim(svg, XT(W) + 0.32, TY(-0.75), TY(p.depth), fmt_in(D), size=0.11, ext_to=XT(W) + 0.03)
+    _vdim(svg, XT(W) + 0.32, TY(-0.75), TY(p.depth), fmt_in(D), size=typ.MIN_TEXT, ext_to=XT(W) + 0.03)
     hl = kitchen_hardware(cabs)
     if hl:
         block_x = PAGE_W - M - BLOCK_W
@@ -1026,16 +1060,16 @@ def _counter_front(svg: Svg, job: Job, ct, box) -> None:
         x, z, dx, dz = b.pos[0], b.pos[2], b.size[0], b.size[2]
         svg.rect(X(x), Z(z + dz), max(dx * s, 0.004), max(dz * s, 0.004),
                  fill=_show_fill(ct, b), stroke=INK, sw=0.006)
-    _hdim(svg, X(ct.x0), X(ct.x1), Z(ct.z0) + 0.22, ft_in(ct.length), size=0.11)
+    _hdim(svg, X(ct.x0), X(ct.x1), Z(ct.z0) + 0.22, ft_in(ct.length), size=typ.MIN_TEXT)
     xr = X(ct.x1) + 0.28
-    _vdim(svg, xr, Z(ct.z0), Z(ct.top_z), fmt_in(EDGE_T), size=0.1)
-    _vdim(svg, xr + 0.46, Z(ct.top_z), Z(top), '4" splash', size=0.1)
+    _vdim(svg, xr, Z(ct.z0), Z(ct.top_z), fmt_in(EDGE_T), size=typ.MIN_TEXT)
+    _vdim(svg, xr + 0.46, Z(ct.top_z), Z(top), '4" splash', size=typ.MIN_TEXT)
     case0, case1 = _case_span(job)
     y_oh = Z(ct.z0) + 0.48
     if case0 - ct.x0 > 0.2:
-        _hdim(svg, X(ct.x0), X(case0), y_oh, fmt_in(case0 - ct.x0) + " past case", size=0.09)
+        _hdim(svg, X(ct.x0), X(case0), y_oh, fmt_in(case0 - ct.x0) + " past case", size=typ.MIN_TEXT)
     if ct.x1 - case1 > 0.2:
-        _hdim(svg, X(case1), X(ct.x1), y_oh, fmt_in(ct.x1 - case1) + " past case", size=0.09)
+        _hdim(svg, X(case1), X(ct.x1), y_oh, fmt_in(ct.x1 - case1) + " past case", size=typ.MIN_TEXT)
 
 
 def _counter_plan(svg: Svg, job: Job, ct, box) -> None:
@@ -1054,21 +1088,21 @@ def _counter_plan(svg: Svg, job: Job, ct, box) -> None:
     st = ct.splash_thk
     svg.rect(X(ct.x0), Y(ct.y_back), ct.length * s, max(st * s, 0.05), fill=color, stroke=INK, sw=0.008)
     mid = (ct.x0 + ct.x1) / 2
-    svg.text(X(mid), Y(ct.y_back - ct.depth * 0.58), "countertop", size=0.11, anchor="middle", fill=DIM)
-    svg.text(X(mid), Y(ct.y_back - 1.6), "backsplash", size=0.09, anchor="middle", fill=DIM)
+    svg.text(X(mid), Y(ct.y_back - ct.depth * 0.58), "countertop", size=typ.MIN_TEXT, anchor="middle", fill=DIM)
+    svg.text(X(mid), Y(ct.y_back - 1.6), "backsplash", size=typ.MIN_TEXT, anchor="middle", fill=DIM)
     for on, x in ((ct.splash_left, ct.x0), (ct.splash_right, ct.x1 - st)):
         if on:
             svg.rect(X(x), Y(ct.y_back), max(st * s, 0.045), ct.depth * s, fill=color, stroke=INK, sw=0.008)
-            svg.text(X(x + st / 2), Y(ct.y_front + ct.depth * 0.35), "side splash", size=0.08,
+            svg.text(X(x + st / 2), Y(ct.y_front + ct.depth * 0.35), "side splash", size=typ.MIN_TEXT,
                      anchor="middle", fill=DIM, rotate=-90)
     for cab in job.bases[1:]:
         svg.line(X(cab.x), Y(ct.y_back), X(cab.x), Y(ct.y_front), stroke=SOFT, sw=0.005, dash="0.04,0.03")
-    _hdim(svg, X(ct.x0), X(ct.x1), Y(ct.y_front) + 0.26, ft_in(ct.length), size=0.11,
+    _hdim(svg, X(ct.x0), X(ct.x1), Y(ct.y_front) + 0.26, ft_in(ct.length), size=typ.MIN_TEXT,
           ext_to=Y(ct.y_front) + 0.02)
-    _vdim(svg, X(ct.x0) - 0.28, Y(ct.y_back), Y(ct.y_front), fmt_in(ct.depth), size=0.1)
+    _vdim(svg, X(ct.x0) - 0.28, Y(ct.y_back), Y(ct.y_front), fmt_in(ct.depth), size=typ.MIN_TEXT)
     oh = -ct.y_front
     if oh > 0.05:
-        _vdim(svg, X(ct.x1) + 0.3, Y(0.0), Y(ct.y_front), fmt_in(oh) + " overhang", size=0.09)
+        _vdim(svg, X(ct.x1) + 0.3, Y(0.0), Y(ct.y_front), fmt_in(oh) + " overhang", size=typ.MIN_TEXT)
 
 
 def _counter_side(svg: Svg, ct, box) -> None:
@@ -1093,16 +1127,16 @@ def _counter_side(svg: Svg, ct, box) -> None:
     wall_x = X(ct.y_back)
     svg.line(wall_x, Z(ct.z0) + 0.15, wall_x, Z(ct.top_z + SPLASH_H), stroke=INK, sw=0.012)
     _wall_band(svg, wall_x, Z(ct.top_z + SPLASH_H), 0.12, (height * s) + 0.15)
-    _hdim(svg, X(ct.y_front), X(ct.y_back), Z(ct.z0) + 0.26, fmt_in(ct.depth) + " deep", size=0.1)
+    _hdim(svg, X(ct.y_front), X(ct.y_back), Z(ct.z0) + 0.26, fmt_in(ct.depth) + " deep", size=typ.MIN_TEXT)
     oh = -ct.y_front
     if oh > 0.05:
-        _hdim(svg, X(ct.y_front), X(0.0), Z(ct.z0) + 0.52, fmt_in(oh) + " overhang", size=0.09)
-    _vdim(svg, X(ct.y_front) - 0.28, Z(ct.z0), Z(ct.top_z), fmt_in(EDGE_T), size=0.09)
-    _vdim(svg, X(ct.y_back) + 0.34, Z(ct.top_z), Z(ct.top_z + SPLASH_H), '4" splash', size=0.09)
+        _hdim(svg, X(ct.y_front), X(0.0), Z(ct.z0) + 0.52, fmt_in(oh) + " overhang", size=typ.MIN_TEXT)
+    _vdim(svg, X(ct.y_front) - 0.28, Z(ct.z0), Z(ct.top_z), fmt_in(EDGE_T), size=typ.MIN_TEXT)
+    _vdim(svg, X(ct.y_back) + 0.34, Z(ct.top_z), Z(ct.top_z + SPLASH_H), '4" splash', size=typ.MIN_TEXT)
     front = next((b for b in ct.boxes if "Build-up, front" in b.name), None)
     if front:
         y0 = front.pos[1]
-        _hdim(svg, X(y0), X(y0 + front.size[1]), Z(ct.z0) + 0.78, '4" build-up', size=0.09)
+        _hdim(svg, X(y0), X(y0 + front.size[1]), Z(ct.z0) + 0.78, '4" build-up', size=typ.MIN_TEXT)
 
 
 def _underside(svg: Svg, job: Job, ct, x: float, y: float, w: float, h: float) -> None:
@@ -1206,22 +1240,22 @@ def notes_block(svg: Svg, notes, x: float, y: float, width: float = 5.0) -> None
     if not notes:
         return
     from .branding import NAVY
-    svg.text(x, y, "NOTES", size=0.1, weight="bold", fill=NAVY)
+    svg.text(x, y, "NOTES", size=typ.MIN_TEXT, weight="bold", fill=NAVY)
     yy = y + 0.18
     body_w = max(1.2, width - 0.95)
     for title, text in notes:
-        svg.text(x, yy, _fit(title, 0.09, 0.9), size=0.09, weight="bold", fill=INK)
+        svg.text(x, yy, _fit(title, typ.MIN_TEXT, 0.9), size=typ.MIN_TEXT, weight="bold", fill=INK)
         words, line = text.split(), []
         for word in words:
             trial = " ".join(line + [word])
             if len(trial) * 0.085 * 0.56 > body_w and line:
-                svg.text(x + 0.95, yy, " ".join(line), size=0.085, fill=DIM)
+                svg.text(x + 0.95, yy, " ".join(line), size=typ.MIN_TEXT, fill=DIM)
                 yy += 0.13
                 line = [word]
             else:
                 line.append(word)
         if line:
-            svg.text(x + 0.95, yy, " ".join(line), size=0.085, fill=DIM)
+            svg.text(x + 0.95, yy, " ".join(line), size=typ.MIN_TEXT, fill=DIM)
         yy += 0.16
 
 
@@ -1267,7 +1301,7 @@ def _hardware_block(svg: Svg, lines: list, x: float, y: float, w: float, h: floa
     if any(ln.get("status") in ("TBD", "VERIFY", "confirm") for ln in lines):
         note_block(svg, "NOTE:", "red = model not on file (TBD), or a part still marked confirm. "
                    "Shop-standard hinges, plates, pulls and slides print in the ordinary colour.",
-                   x, yb + 0.06, w, size=0.08)
+                   x, yb + 0.06, w, size=typ.MIN_TEXT)
 
 
 def write_client_sheet(job: Job, out_dir: Path, stem: str = "client-sheet",
@@ -1293,7 +1327,7 @@ def write_client_sheet(job: Job, out_dir: Path, stem: str = "client-sheet",
         pngs = []
         for path in svgs:
             png_path = path.with_suffix(".png")
-            subprocess.run([rsvg, "-f", "png", "-d", "110", "-p", "110", "-b", "white",
+            subprocess.run([rsvg, "-f", "png", "-d", str(typ.PREVIEW_DPI), "-p", str(typ.PREVIEW_DPI), "-b", "white",
                             "-o", str(png_path), str(path)], check=True, capture_output=True)
             pngs.append(png_path)
         out["png"] = pngs[0]
@@ -1330,7 +1364,7 @@ def write_counter_sheet(job: Job, out_dir: Path, stem: str = "counter-2d",
     out["pdf"] = pdf
     if png:
         png_path = svg_path.with_suffix(".png")
-        subprocess.run([rsvg, "-f", "png", "-d", "110", "-p", "110", "-b", "white",
+        subprocess.run([rsvg, "-f", "png", "-d", str(typ.PREVIEW_DPI), "-p", str(typ.PREVIEW_DPI), "-b", "white",
                         "-o", str(png_path), str(svg_path)], check=True, capture_output=True)
         out["png"] = png_path
     return out

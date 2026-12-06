@@ -19,6 +19,7 @@ import subprocess
 from pathlib import Path
 
 from . import branding as br
+from . import type as typ
 from .client_sheet import (
     DIM, INK, M, PAGE_H, PAGE_W, SCALES, SOFT, SOLID, Job, _hdim, _vdim,
     _wall_band, begin_sheet, sheet_zones,
@@ -61,7 +62,7 @@ def ss_job(q: SSQuote) -> Job:
 def _heading(svg: Svg, x: float, y: float, title: str, extra: str = "") -> None:
     svg.text(x, y, title, size=0.17, weight="bold", fill=INK)
     if extra:
-        svg.text(x + len(title) * 0.17 * 0.68 + 0.18, y, extra, size=0.1, fill=SOFT)
+        svg.text(x + len(title) * 0.17 * 0.68 + 0.18, y, extra, size=typ.MIN_TEXT, fill=SOFT)
 
 
 # --------------------------------------------------------------------------- plan of one top
@@ -74,7 +75,7 @@ def _plan(svg: Svg, top: Top, x0: float, y0: float, s: float) -> float:
     Y = lambda d: y_wall + d * s
     _wall_band(svg, X(-2.5), y_wall - 0.14, (L + 5) * s, 0.14)
     svg.line(X(-2.5), y_wall, X(L + 2.5), y_wall, stroke=INK, sw=0.01)
-    svg.text(X(-2.5) + 0.04, y_wall - 0.04, "WALL", size=0.08, fill=SOFT)
+    svg.text(X(-2.5) + 0.04, y_wall - 0.04, "WALL", size=typ.MIN_TEXT, fill=SOFT)
 
     svg.rect(X(0), Y(0), L * s, D * s, fill=SOLID, stroke=INK, sw=0.012)
 
@@ -84,7 +85,7 @@ def _plan(svg: Svg, top: Top, x0: float, y0: float, s: float) -> float:
         svg.rect(X(0), Y(0), L * s, band, fill="#d9d4cc", stroke=br.NAVY, sw=0.008)
         hatch(svg, X(0), Y(0), L * s, band, spacing=0.07, sw=0.005, stroke="#8a8490")
         svg.text(X(L / 2), Y(0) + band + 0.14, f'{fmt_in(top.splash_h)} SPLASH',
-                 size=0.09, anchor="middle", fill=br.NAVY)
+                 size=typ.MIN_TEXT, anchor="middle", fill=br.NAVY)
     if "L" in top.splash and top.splash_h > 0:
         svg.rect(X(0), Y(0), band, D * s, fill="#d9d4cc", stroke=br.NAVY, sw=0.008)
     if "R" in top.splash and top.splash_h > 0:
@@ -93,11 +94,11 @@ def _plan(svg: Svg, top: Top, x0: float, y0: float, s: float) -> float:
     # finished ends: a heavy navy line on that edge
     if "L" in top.ends:
         svg.line(X(0), Y(0), X(0), Y(D), stroke=br.NAVY, sw=0.045)
-        svg.text(X(0) - 0.12, Y(D / 2), "FIN. END", size=0.09, anchor="middle",
+        svg.text(X(0) - 0.12, Y(D / 2), "FIN. END", size=typ.MIN_TEXT, anchor="middle",
                  fill=br.NAVY, rotate=-90)
     if "R" in top.ends:
         svg.line(X(L), Y(0), X(L), Y(D), stroke=br.NAVY, sw=0.045)
-        svg.text(X(L) + 0.16, Y(D / 2), "FIN. END", size=0.09, anchor="middle",
+        svg.text(X(L) + 0.16, Y(D / 2), "FIN. END", size=typ.MIN_TEXT, anchor="middle",
                  fill=br.NAVY, rotate=-90)
 
     call_h = 0.0
@@ -107,32 +108,32 @@ def _plan(svg: Svg, top: Top, x0: float, y0: float, s: float) -> float:
         sx = top.sink_x
         if sx > 0:
             svg.line(X(sx), Y(0) - 0.10, X(sx), Y(D) + 0.10, stroke=INK, sw=0.008, dash="0.14,0.04,0.02,0.04")
-            svg.text(X(sx) + 0.06, Y(0) + 0.20, "CL SINK", size=0.09, weight="bold", fill=INK)
+            svg.text(X(sx) + 0.06, Y(0) + 0.20, "CL SINK", size=typ.MIN_TEXT, weight="bold", fill=INK)
         lx = X(L * 0.62) if sx > 0 and sx < L * 0.45 else X(L / 2)
         svg.text(lx, Y(D / 2) + 0.05, top.label, size=0.13, anchor="middle", weight="bold", fill=INK)
         if top.qty != 1:
-            svg.text(lx, Y(D / 2) + 0.21, f"QTY {top.qty}", size=0.1, anchor="middle", fill=DIM)
+            svg.text(lx, Y(D / 2) + 0.21, f"QTY {top.qty}", size=typ.MIN_TEXT, anchor="middle", fill=DIM)
         for i, ln in enumerate(top.sink_callout_lines()):
             need = 0.044 * max(len(x) for x in top.sink_callout_lines())
             if sx > 0 and X(sx) + 0.2 + need <= X(L):      # keep the text clear of the centerline's extension line
-                svg.text(X(sx) + 0.2, Y(D) + 0.16 + i * 0.15, ln, size=0.10, anchor="start", fill=INK,
+                svg.text(X(sx) + 0.2, Y(D) + 0.16 + i * 0.15, ln, size=typ.MIN_TEXT, anchor="start", fill=INK,
                          weight="bold" if i == 0 else "normal")
             else:
-                svg.text(X(L / 2), Y(D) + 0.16 + i * 0.15, ln, size=0.10, anchor="middle", fill=INK,
+                svg.text(X(L / 2), Y(D) + 0.16 + i * 0.15, ln, size=typ.MIN_TEXT, anchor="middle", fill=INK,
                          weight="bold" if i == 0 else "normal")
         call_h = 0.15 * len(top.sink_callout_lines())
         if top.sink_x > 0:                      # the centreline dimension from the left end
-            _hdim(svg, X(0), X(sx), Y(D) + 0.34 + call_h, f"{fmt_in(sx)} to sink centerline", size=0.11,
+            _hdim(svg, X(0), X(sx), Y(D) + 0.34 + call_h, f"{fmt_in(sx)} to sink centerline", size=typ.MIN_TEXT,
                   ext_to=Y(D) + 0.02)
             dim_rows = 1
     else:
         svg.text(X(L / 2), Y(D * 0.5), top.label, size=0.13, anchor="middle", weight="bold", fill=INK)
         if top.qty != 1:
-            svg.text(X(L / 2), Y(D * 0.5) + 0.16, f"QTY {top.qty}", size=0.1, anchor="middle", fill=DIM)
+            svg.text(X(L / 2), Y(D * 0.5) + 0.16, f"QTY {top.qty}", size=typ.MIN_TEXT, anchor="middle", fill=DIM)
 
-    _hdim(svg, X(0), X(L), Y(D) + 0.32 + call_h + 0.30 * dim_rows, f"{fmt_in(L)} overall", size=0.11,
+    _hdim(svg, X(0), X(L), Y(D) + 0.32 + call_h + 0.30 * dim_rows, f"{fmt_in(L)} overall", size=typ.MIN_TEXT,
           ext_to=Y(D) + 0.02)
-    _vdim(svg, X(0) - 0.32, Y(0), Y(D), fmt_in(D), size=0.11, ext_to=X(0) - 0.02)
+    _vdim(svg, X(0) - 0.32, Y(0), Y(D), fmt_in(D), size=typ.MIN_TEXT, ext_to=X(0) - 0.02)
     return Y(D) + 0.50 + call_h + 0.30 * dim_rows
 
 
@@ -153,7 +154,7 @@ def _section(svg: Svg, box, thick: float = 1.5, splash_h: float = 4.0) -> None:
     # wall
     svg.rect(X(0), Yt(-0.5), wall_t, (splash_h + thick + 1.8) * s,
              fill="#f4f6f8", stroke=br.RULE, sw=0.008)
-    svg.text(X(0) + wall_t + 0.08, Yt(splash_h * 0.45), "WALL", size=0.09, fill=SOFT)
+    svg.text(X(0) + wall_t + 0.08, Yt(splash_h * 0.45), "WALL", size=typ.MIN_TEXT, fill=SOFT)
 
     # top first, all the way to the wall, so the splash clearly sits on it
     svg.rect(X(shown), Yt(splash_h), shown * s, thick * s, fill=SOLID, stroke=INK, sw=0.014)
@@ -175,16 +176,16 @@ def _section(svg: Svg, box, thick: float = 1.5, splash_h: float = 4.0) -> None:
     svg.line(X(shown), fy, X(shown) + 0.28, fy, stroke=SOFT, sw=0.008)
     svg.line(X(shown), fy, X(shown) + 0.08, fy - 0.05, stroke=SOFT, sw=0.008)
     svg.line(X(shown), fy, X(shown) + 0.08, fy + 0.05, stroke=SOFT, sw=0.008)
-    svg.text(X(shown) + 0.34, fy + 0.03, "FRONT", size=0.09, fill=SOFT)
+    svg.text(X(shown) + 0.34, fy + 0.03, "FRONT", size=typ.MIN_TEXT, fill=SOFT)
     svg.text(x, y + h - 0.06,
              "Scale 6\" = 1'-0\".  Splash 1/2\" thick (solid surface stock, inferred).",
-             size=0.08, fill=SOFT)
+             size=typ.MIN_TEXT, fill=SOFT)
 
 
 def _quote_block(svg: Svg, q: SSQuote, x: float, y: float, w: float, h: float) -> None:
     """The Solid Surface Inc. list, in the band left of the title block."""
     svg.text(x, y + 0.14, "SOLID SURFACE INC.", size=0.12, weight="bold", fill=br.NAVY)
-    svg.text(x + 2.55, y + 0.14, "quote  ·  sizes and finished ends", size=0.09, fill=SOFT)
+    svg.text(x + 2.55, y + 0.14, "quote  ·  sizes and finished ends", size=typ.MIN_TEXT, fill=SOFT)
     svg.line(x, y + 0.19, x + w, y + 0.19, stroke=br.RULE, sw=0.006)
     # one row per top, plus a header
     cols = [("QTY", 0.55), ("ITEM", 1.15), ("SIZE", 2.45),
@@ -192,10 +193,10 @@ def _quote_block(svg: Svg, q: SSQuote, x: float, y: float, w: float, h: float) -
     used = sum(c[1] for c in cols)
     cols[-1] = (cols[-1][0], max(2.4, w - used))
     head_y = y + 0.34
-    size, size_h = 0.08, 0.095
+    size, size_h = typ.MIN_TEXT, typ.MIN_TEXT
     xx = x
     for name, cw in cols:
-        svg.text(xx, head_y, name, size=0.07, fill=SOFT)
+        svg.text(xx, head_y, name, size=typ.MIN_TEXT, fill=SOFT)
         xx += cw
     svg.line(x, head_y + 0.05, x + w, head_y + 0.05, stroke=br.RULE, sw=0.004)
     yy = head_y + 0.22
@@ -214,9 +215,9 @@ def _quote_block(svg: Svg, q: SSQuote, x: float, y: float, w: float, h: float) -
                 svg.text(xx, yy + i * (size + 0.02), line, size=size if name != "SIZE" else size_h,
                          weight=weight, fill=INK)
             xx += cw
-        yy += 0.28 if len(str(sink)) < 42 else 0.40
+        yy += 0.34 if len(str(sink)) < 36 else 0.52
     if q.finish_note():
-        svg.text(x, min(yy + 0.06, y + h - 0.04), q.finish_note(), size=0.095, weight="bold", fill=INK)
+        svg.text(x, min(yy + 0.06, y + h - 0.04), q.finish_note(), size=typ.MIN_TEXT, weight="bold", fill=INK)
 
 
 def quote_page(q: SSQuote, date: str | None = None) -> Svg:
@@ -279,7 +280,7 @@ def write_quote(q: SSQuote, out_dir: Path, stem: str | None = None, png: bool = 
     out = {"svg": svg_path, "pdf": pdf}
     if png:
         png_path = svg_path.with_suffix(".png")
-        subprocess.run([rsvg, "-f", "png", "-d", "110", "-p", "110", "-b", "white", "-o",
+        subprocess.run([rsvg, "-f", "png", "-d", str(typ.PREVIEW_DPI), "-p", str(typ.PREVIEW_DPI), "-b", "white", "-o",
                         str(png_path), str(svg_path)], check=True, capture_output=True)
         out["png"] = png_path
     out["text"] = out_dir / f"{stem}.txt"
