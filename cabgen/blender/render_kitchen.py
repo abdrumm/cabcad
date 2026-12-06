@@ -18,7 +18,7 @@ import sys
 SCRIPT_VERSION = 9
 INCH = 0.0254
 SAMPLES = 80
-WIDTH = 1920
+WIDTH = 1920   # already HD; bump only if a render comes in smaller than this
 HEIGHT = 1080
 # Back wall is a warm greige. The side wall is darker so the corner reads.
 WALL_COLOR = (0.76, 0.69, 0.60)

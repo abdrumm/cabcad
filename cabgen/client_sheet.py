@@ -30,6 +30,7 @@ from .hardware_sheet import hardware_table, note_block
 from .svg import Svg, hatch
 from .units import fmt_in
 from . import type as typ
+from .pdf_raster import write_preview_png
 
 PAGE_W, PAGE_H = 17.0, 11.0          # tabloid, landscape
 M = 0.4
@@ -1326,10 +1327,9 @@ def write_client_sheet(job: Job, out_dir: Path, stem: str = "client-sheet",
     out["pdf"] = pdf
     if png:
         pngs = []
-        for path in svgs:
+        for i, path in enumerate(svgs, start=1):
             png_path = path.with_suffix(".png")
-            subprocess.run([rsvg, "-f", "png", "-d", str(typ.PREVIEW_DPI), "-p", str(typ.PREVIEW_DPI), "-b", "white",
-                            "-o", str(png_path), str(path)], check=True, capture_output=True)
+            write_preview_png(pdf, png_path, page=i)
             pngs.append(png_path)
         out["png"] = pngs[0]
         out["pngs"] = pngs
@@ -1365,7 +1365,6 @@ def write_counter_sheet(job: Job, out_dir: Path, stem: str = "counter-2d",
     out["pdf"] = pdf
     if png:
         png_path = svg_path.with_suffix(".png")
-        subprocess.run([rsvg, "-f", "png", "-d", str(typ.PREVIEW_DPI), "-p", str(typ.PREVIEW_DPI), "-b", "white",
-                        "-o", str(png_path), str(svg_path)], check=True, capture_output=True)
+        write_preview_png(pdf, png_path, page=1)
         out["png"] = png_path
     return out

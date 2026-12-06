@@ -17,6 +17,7 @@ from .nesting import uncuttable
 from .params import Params, STYLE_LABELS, STYLE_PRESETS, door_rule_warnings
 from .parts import build_parts
 from .units import fmt_in
+from .pdf_raster import write_preview_png
 
 
 def svg_to_pdf(svg_path: Path) -> Path | None:
@@ -58,6 +59,8 @@ def generate(p: Params, out_dir: Path, name: str | None = None,
     pdf = svg_to_pdf(svg_path)
     if pdf:
         written.append(str(pdf))
+        png = write_preview_png(pdf, svg_path.with_suffix(".png"))
+        written.append(str(png))
 
     if leftover:
         extra = cutlist_sheet(p, leftover, page=2, pages=2)
@@ -67,6 +70,7 @@ def generate(p: Params, out_dir: Path, name: str | None = None,
         p2 = svg_to_pdf(x2)
         if p2:
             written.append(str(p2))
+            written.append(str(write_preview_png(p2, x2.with_suffix(".png"))))
 
     (out_dir / f"{stem}-cutlist.csv").write_text(to_csv(parts), encoding="utf-8")
     (out_dir / f"{stem}-cutlist.md").write_text(to_markdown(parts), encoding="utf-8")

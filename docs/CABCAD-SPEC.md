@@ -87,7 +87,7 @@ This is the single source of truth for CabCad, Brook's cabinet configurator. Her
   - `kitchen <sheet.csv> [--name] [--out] [--no-show] [--kerf] [--sheet-w] [--sheet-l]` builds a whole job from a CSV.
   - `client <sheet.csv> [--out out/client-sheet] [--name] [--stem]` builds the client sheet.
   - `ar <sheet.csv> [--out out/ar] [--name] [--title]` builds the AR files.
-  - `render <sheet.csv> [--out out/render] [--name] [--stem]` writes the client render (PNG 1800×1200, 150 dpi).
+  - `render <sheet.csv> [--out out/render] [--name] [--stem]` writes the client render (PNG, rasterized from a vector PDF at 300 dpi, 3600×2400).
   - `web [--host] [--lan] [--port 8777] [--out]` starts the form server.
 - **Tests.** Run `cd ~/Work/cabinet-gen && ~/Work/omacad/.venv/bin/python -m pytest -q` (about 35 s). There are **97 tests in 16 files**:
   - `test_ar_export` 5, `test_ar_web` 7, `test_base_height` 3, `test_branding` 4, `test_client_sheet` 3, `test_counter` 9, `test_defaults_and_cutlist` 2, `test_drafts` 4, `test_finishes` 4, `test_form_wire` 4, `test_kitchen` 14, `test_nest_project` 8, `test_notes` 5, `test_plans_page` 2, `test_sink_and_microwave` 12, `test_uppers` 11.
@@ -473,7 +473,7 @@ Nov 11: the form button and the document title are **Carpenter 2D**. `POST /clie
 - **Scales:** chosen from 1-1/2", 1", 3/4", 1/2", 3/8", 1/4", 3/16" and 1/8" = 1'-0".
 - **Palette:** INK `#1f2933`, SOFT `#6b7785`, DIM `#3d4b5c`, fronts `#d7e0ea`, case `#f5f3ee`, filler `#e6dccb`, pull `#3b3f44`, wall `#9aa3ad`, laminate top `#d8cfbf`, solid top `#ebe8e2`. Picked finishes replace the front, case, filler and top colours (`palette_for(job)`); blank picks keep these.
 - **Content rules:** a 1-door upper shows a dashed swing V (point = hinge side). Sparse, with overall widths; no manufacturing detail.
-- The CLI also writes PNG previews (110 dpi). The form button returns the PDF inline and doesn't touch Omacad.
+- The CLI also writes PNG previews, rasterized from the final vector PDF at 200 dpi minimum (300 for 11×17 when the optimized file stays under ~2 MB). The form button returns the PDF inline and doesn't touch Omacad; the results page shows the PDF-rasterized PNG.
 
 ### 9.4 AR (`ar_export.py`, `ar_web.py`, "AR view" button). BUILT
 - **Writes** `out/ar/cabcad.glb` (Android Scene Viewer and 3D viewers) and `out/ar/cabcad.usdz` (iPhone and iPad AR Quick Look), plus `cabcad.json` (title, version = USDZ mtime, size). Every build overwrites them.
@@ -584,7 +584,8 @@ Brook: "can you generate the 2d drawings for a quote for solid surface (2) count
 
 - **Minimum printed text size**, measured at the final placed scale on the page (after a drawing is fitted into a sheet or a packet, not before): **8 pt** for dimensions, labels, and notes; **7 pt absolute floor** for table fine print (column heads, and nothing smaller); titles 11–12 pt. Constants live in `cabgen/type.py` (`MIN_TEXT_PT`, `MIN_TEXT_FINE_PT`, `TITLE_PT`, `SHEET_TITLE_PT`).
 - Never shrink text below the floor. If a line does not fit: ellipsize or wrap, scale the drawing up, split it across pages, or drop a non-essential label.
-- Drawings are embedded as vector (SVG → PDF via rsvg-convert). If a raster must be placed (a photo, a site map), render it at **300 dpi or more at the placed size**. Page previews are 150 dpi.
+- Drawings are embedded as vector (SVG → PDF via rsvg-convert). If a raster must be placed (a photo, a site map), render it at **300 dpi or more at the placed size**.
+- **Page-preview PNGs** (Dec 5, 2026, Brook t860u) are always rasterized from the **final vector PDF page** with pdftoppm (PyMuPDF fallback), text antialiasing on: **200 dpi minimum**; **300 dpi for 11×17** when the optimized PNG stays under ~2 MB (`cabgen/type.py`: `PREVIEW_DPI`, `PREVIEW_DPI_TABLOID`, `PREVIEW_MAX_BYTES`; `cabgen/pdf_raster.py`). No separate matplotlib / PIL / rsvg-to-PNG drawing path for previews. This covers CLI previews, page PNGs, the web form preview image, CEP attachments, and chat previews. 3D render PNGs (Blender photo, shelf 3D picture, isometric client render) are exempt from the page-preview cap; the SVG stills go through a PDF at `RENDER_DPI` (300, at least 2× the old 150/120). Blender photo stays 1920×1080 (already HD). Test: `tests/test_preview_png.py` fails if a preview's pixel size is under 200 dpi of the page.
 - `tests/test_min_text.py` generates Carpenter 2D, front view, existing-cabinet front view, Shelf 2D, the SS quote, and a shop drawing, then fails if PyMuPDF reports any span under 7 pt.
 
 ## 10. Status summary of features beyond section 9

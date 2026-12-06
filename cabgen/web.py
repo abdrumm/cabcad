@@ -221,9 +221,16 @@ def _result_html(p: Params, files: list[str], warnings: list[str], out_dir: Path
                 + "<br>".join(html.escape(w) for w in warnings) + "</p>")
     preview = ""
     for f in files:
-        if f.endswith("-drawing.svg"):
+        if f.endswith("-drawing.png"):
             preview = (f'<h2>Preview</h2><img class="preview" '
                        f'src="/files/{html.escape(Path(f).name)}" alt="drawing">')
+            break
+    if not preview:
+        for f in files:
+            if f.endswith("-drawing.svg"):
+                preview = (f'<h2>Preview</h2><img class="preview" '
+                           f'src="/files/{html.escape(Path(f).name)}" alt="drawing">')
+                break
     return "".join([
         "<h1>Generated</h1>",
         f'<p class="sub">{html.escape(p.name)} - {p.width:g}" x {p.height:g}" '

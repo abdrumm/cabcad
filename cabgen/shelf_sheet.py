@@ -21,6 +21,7 @@ from pathlib import Path
 from . import branding as br
 from . import hardware as hw
 from . import type as typ
+from .pdf_raster import write_preview_png
 from .client_sheet import (
     DIM, INK, LAMTOP, M, PAGE_H, PAGE_W, SCALES, SOFT, WALL, Job, _fit, _hdim, _vdim,
     _wall_band, begin_sheet, sheet_zones,
@@ -443,8 +444,7 @@ def write_shelf(sh: Shelf, out_dir: Path, stem: str | None = None, png: bool = F
     out = {"svg": svg_path, "pdf": pdf, "plan": pl}
     if png:
         png_path = svg_path.with_suffix(".png")
-        subprocess.run([rsvg, "-f", "png", "-d", str(typ.PREVIEW_DPI), "-p", str(typ.PREVIEW_DPI), "-b", "white", "-o",
-                        str(png_path), str(svg_path)], check=True, capture_output=True)
+        write_preview_png(pdf, png_path, page=1)
         out["png"] = png_path
     out["parts_md"] = out_dir / f"{stem}-parts.md"
     out["parts_csv"] = out_dir / f"{stem}-parts.csv"

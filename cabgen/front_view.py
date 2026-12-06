@@ -22,6 +22,7 @@ from .client_sheet import (
 )
 from . import jobheader as jh
 from . import type as typ
+from .pdf_raster import write_preview_png
 
 
 def render_front(job, date: str | None = None) -> Svg:
@@ -153,6 +154,7 @@ def write_front_view(job, out_dir, stem: str = "front-view", date: str | None = 
     svg_path = out_dir / f"{stem}.svg"
     svg.write(str(svg_path))
     pdf = _pdf(svg_path)
+    png = write_preview_png(pdf, svg_path.with_suffix(".png")) if pdf else None
     files: dict[str, str] = {}
     placeholders: set[str] = set()
     if companions:
@@ -174,5 +176,5 @@ def write_front_view(job, out_dir, stem: str = "front-view", date: str | None = 
     page = pipeline_html(job, svg, stem, files, placeholders)
     html_path = out_dir / f"{stem}.html"
     html_path.write_text(page, encoding="utf-8")
-    return {"svg": svg_path, "pdf": pdf, "html": html_path, "files": files,
+    return {"svg": svg_path, "pdf": pdf, "png": png, "html": html_path, "files": files,
             "placeholders": placeholders}

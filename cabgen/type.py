@@ -34,9 +34,15 @@ MIN_TEXT_FINE = inch(MIN_TEXT_FINE_PT)
 TITLE = inch(TITLE_PT)
 SHEET_TITLE = inch(SHEET_TITLE_PT)
 
-# Preview raster of a finished page (pdftoppm / rsvg -d). Not a drawing
-# placed as a bitmap — those use RASTER_DPI at the placed size.
-PREVIEW_DPI = 150
+# Page-preview raster, always from the final vector PDF (pdftoppm / PyMuPDF).
+# Never a separate SVG / matplotlib / PIL drawing path. Text antialiasing on.
+# Floor is 200 dpi. 11×17 sheets try 300 and drop to 200 only if the optimized
+# PNG would exceed PREVIEW_MAX_BYTES. Drawings placed as bitmaps on a sheet
+# still use RASTER_DPI at the placed size. 3D stills use RENDER_DPI.
+PREVIEW_DPI = 200
+PREVIEW_DPI_TABLOID = 300
+PREVIEW_MAX_BYTES = 2_000_000
+RENDER_DPI = 300          # isometric client render and shelf 3D picture (≥2× the old 150/120)
 RASTER_DPI = 300
 
 # Fail a size check if a glyph comes in this far under the floor (rsvg rounding).

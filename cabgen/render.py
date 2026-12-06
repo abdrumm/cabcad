@@ -16,7 +16,7 @@ from pathlib import Path
 from . import branding as br
 from .svg import Svg
 
-W, H = 12.0, 8.0            # inches; 150 dpi -> 1800 x 1200 px
+W, H = 12.0, 8.0            # inches; typ.RENDER_DPI (300) → 3600 × 2400 px
 GROUND = "#f3f3f1"
 
 
@@ -35,15 +35,20 @@ def render_svg(job, phi_deg: float = 32.0) -> Svg:
     return svg
 
 
-def write_render(job, out_dir: Path, stem: str = "render", dpi: int = 150) -> Path:
+def write_render(job, out_dir: Path, stem: str = "render", dpi: int | None = None) -> Path:
+    """Isometric still. Rasterized from a vector PDF, at typ.RENDER_DPI (2× the old 150)."""
+    from . import type as typ
+    from .pdf_raster import write_preview_png
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     svg_path = out_dir / f"{stem}.svg"
     render_svg(job).write(str(svg_path))
     rsvg = shutil.which("rsvg-convert")
     if not rsvg:
-        raise RuntimeError("rsvg-convert is not installed; it turns the render into a PNG")
-    png = out_dir / f"{stem}.png"
-    subprocess.run([rsvg, "-f", "png", "-d", str(dpi), "-p", str(dpi), "-b", GROUND,
-                    "-o", str(png), str(svg_path)], check=True, capture_output=True)
+        raise RuntimeError("rsvg-convert is not installed; it turns the render into a PDF")
+    pdf = out_dir / f"{stem}.pdf"
+    subprocess.run([rsvg, "-f", "pdf", "-o", str(pdf), str(svg_path)], check=True,
+                   capture_output=True)
+    png = write_preview_png(pdf, out_dir / f"{stem}.png", dpi=dpi or typ.RENDER_DPI)
+    pdf.unlink(missing_ok=True)
     return png

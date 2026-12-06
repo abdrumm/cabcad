@@ -181,24 +181,19 @@ def render_svg(sh: Shelf, pl: ShelfPlan | None = None, date: str = "") -> str:
     return "\n".join(parts)
 
 
-def write_render(sh: Shelf, out_dir, stem: str, pl: ShelfPlan | None = None, dpi: int = 120) -> Path:
+def write_render(sh: Shelf, out_dir, stem: str, pl: ShelfPlan | None = None, dpi: int | None = None) -> Path:
+    """3D picture of the shelf. Rasterized from a vector PDF at typ.RENDER_DPI (2× the old 120)."""
+    from . import type as typ
+    from .pdf_raster import write_preview_png
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     svg_path = out_dir / f"{stem}.svg"
     svg_path.write_text(render_svg(sh, pl), encoding="utf-8")
     rsvg = shutil.which("rsvg-convert")
     if not rsvg:
-        raise RuntimeError("rsvg-convert is not installed; it turns the render into a PNG")
-    png = out_dir / f"{stem}.png"
+        raise RuntimeError("rsvg-convert is not installed; it turns the render into a PDF")
     pdf = out_dir / f"{stem}.pdf"
-    # rsvg-convert garbles small text in PNG; go through a PDF and pdftoppm
     subprocess.run([rsvg, "-f", "pdf", "-o", str(pdf), str(svg_path)], check=True, capture_output=True)
-    pp = shutil.which("pdftoppm")
-    if pp:
-        subprocess.run([pp, "-png", "-singlefile", "-r", str(dpi), str(pdf), str(png.with_suffix(""))],
-                       check=True, capture_output=True)
-    else:
-        subprocess.run([rsvg, "-f", "png", "-d", str(dpi), "-p", str(dpi), "-b", "#f6f6f4", "-o", str(png),
-                        str(svg_path)], check=True, capture_output=True)
+    png = write_preview_png(pdf, out_dir / f"{stem}.png", dpi=dpi or typ.RENDER_DPI)
     pdf.unlink(missing_ok=True)
     return png
