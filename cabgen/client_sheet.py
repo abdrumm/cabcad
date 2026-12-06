@@ -798,7 +798,8 @@ def _identity_block(svg: Svg, job: Job, date: str, drawing: str, page: str,
         return lines or [jh.TBD]
 
     val_w = w - 2 * pad - lab
-    for label, value, may_wrap in (("CLIENT", hv["client"], False), ("PROJECT", hv["project"], False),
+    for label, value, may_wrap in (("CLIENT", hv["client"], False),
+                                   ("PROJECT", jh.project_field(hv["job_no"], hv["project"]), False),
                                    ("ADDRESS", hv["address"], True),
                                    ("CONTACT", jh.contact_text(hv["site_contact"], hv["site_phone"]), True)):
         ry += row

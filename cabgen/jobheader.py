@@ -34,6 +34,22 @@ def tbd(value) -> str:
     return clean(value) or TBD
 
 
+def project_field(job_no="", project="") -> str:
+    """Printed PROJECT value: job number plus the project title, never a drawing name.
+
+    Measured at the final placed scale; callers must not shrink this below typ.MIN_TEXT.
+    If the title already starts with the job number, it is left alone so the number
+    is not printed twice.
+    """
+    no, title = clean(job_no), clean(project)
+    if no and title:
+        prefixes = (no + " ", no + "·", no + " ·", no + " –", no + " -")
+        if title == no or title.startswith(prefixes):
+            return title
+        return f"{no} {title}"
+    return tbd(title or no)
+
+
 def contact_text(name, phone) -> str:
     """'Zac Smith  317-555-0100', or TBD for whichever part is not known."""
     return f"{tbd(name)}  {tbd(phone)}" if (clean(name) or clean(phone)) else TBD
@@ -43,7 +59,7 @@ def rows(*, job_no="", client="", project="", line="", address="", site_contact=
          rev="") -> list[tuple[str, str]]:
     """(label, value) pairs in print order, every unknown value already 'TBD'."""
     out = [("Job #", tbd(job_no)), ("Line", tbd(line)), ("Client", tbd(client)),
-           ("Project", tbd(project)), ("Install address", tbd(address)),
+           ("Project", project_field(job_no, project)), ("Install address", tbd(address)),
            ("Site contact", tbd(site_contact)), ("Site phone", tbd(site_phone))]
     if clean(rev):
         out.insert(2, ("Rev", clean(rev)))
@@ -53,8 +69,12 @@ def rows(*, job_no="", client="", project="", line="", address="", site_contact=
 def from_settings(st: dict | None, project: str = "") -> dict:
     """Header values out of a Job.settings dict (the `job` setting is the project title)."""
     st = st or {}
+    # The project title lives on the job (`job` or `project` in settings). A view
+    # name passed in as job.name is only a fallback, never an override — otherwise
+    # "EXISTING CABINETS — Area A" lands in the title block.
+    title = clean(st.get("job") or st.get("project") or "") or clean(project)
     return dict(job_no=st.get("job_no", ""), client=st.get("client", ""),
-                project=project or st.get("job", ""), line=st.get(LINE_KEY, ""),
+                project=title, line=st.get(LINE_KEY, ""),
                 address=st.get(ADDRESS_KEY, ""), site_contact=st.get(CONTACT_KEY, ""),
                 site_phone=st.get(PHONE_KEY, ""), rev=st.get("rev", ""))
 

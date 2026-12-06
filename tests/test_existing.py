@@ -37,6 +37,30 @@ def test_sample_kitchen_is_still_shop_work():
     assert "EXISTING CABINETS" not in text
 
 
+def test_existing_front_project_is_job_number_and_title_not_the_view_name(tmp_path: Path):
+    """The title-block / header project field is job # + project title (t858u).
+
+    A view name passed to load_job (EXISTING CABINETS — Area A) must not replace it.
+    EXISTING CABINETS stays the drawing title and stamp.
+    """
+    job = load_job(_existing_csv(tmp_path), "EXISTING CABINETS — Area A")
+    text = render_front_view(job).to_string()
+    assert "260709 Major Tool Plant P20 Remodel" in text
+    assert text.count("EXISTING CABINETS") >= 2
+    assert "PROJECT  EXISTING CABINETS" not in text
+    assert "EXISTING CABINETS — Area A" not in text
+    # The combined identity is at the top left, above the drawing title.
+    import re
+    texts = [(float(m.group(1)), float(m.group(2)), m.group(3))
+             for m in re.finditer(r'<text[^>]*\bx="([0-9.]+)"[^>]*\by="([0-9.]+)"[^>]*>([^<]*)</text>', text)]
+    ident = [t for t in texts if t[2] == "260709 Major Tool Plant P20 Remodel"]
+    title = [t for t in texts if t[2] == "EXISTING CABINETS"]
+    assert ident, "job # + project title missing"
+    assert ident[0][0] < 1.0 and ident[0][1] < 1.0
+    assert title, "EXISTING CABINETS drawing title missing"
+    assert ident[0][1] < min(t[1] for t in title)
+
+
 def test_existing_flag_labels_the_front_view_and_marks_sink_and_fe(tmp_path: Path):
     job = load_job(_existing_csv(tmp_path), "Area A")
     assert existing_run(job.cabs)

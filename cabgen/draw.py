@@ -493,7 +493,8 @@ def _shop_chrome(svg: Svg, p: Params, sheet: int = 1, sheets: int = 1):
     hv.setdefault("project", "")
     hy = y + 1.85
     for label, value in (("JOB #", f"{jh.tbd(hv.get('job_no'))}    LINE {jh.tbd(hv.get('line'))}"),
-                         ("CLIENT", jh.tbd(hv.get("client"))), ("PROJECT", jh.tbd(hv.get("project"))),
+                         ("CLIENT", jh.tbd(hv.get("client"))),
+                         ("PROJECT", jh.project_field(hv.get("job_no"), hv.get("project"))),
                          ("ADDRESS", jh.tbd(hv.get("address"))),
                          ("CONTACT", jh.contact_text(hv.get("site_contact"), hv.get("site_phone")))):
         room = SHOP_BLOCK_W - 0.16 - 0.72

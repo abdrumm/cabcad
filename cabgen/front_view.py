@@ -27,6 +27,8 @@ from . import type as typ
 def render_front(job, date: str | None = None) -> Svg:
     """The front elevation, alone, filling the sheet inside the margin.
 
+    Job # + project title sit at the top left (Brook, t858u). EXISTING CABINETS
+    or FRONT ELEVATION stays the drawing title, drawn by the elevation itself.
     A compact job-header strip sits at the bottom (Brook, t847u) at typ.MIN_TEXT.
     No logo or title block (Brook, Nov 11).
     """
@@ -34,11 +36,22 @@ def render_front(job, date: str | None = None) -> Svg:
     svg.rect(M / 2, M / 2, PAGE_W - M, PAGE_H - M, fill="none", stroke=INK, sw=0.014)
     inset = 0.04
     strip_h = typ.MIN_TEXT * 2 + 0.14
-    box = (M + inset, M + inset, PAGE_W - 2 * M - 2 * inset,
-           PAGE_H - 2 * M - 2 * inset - strip_h)
+    hv = jh.from_settings(job.settings or {}, job.name or "")
+    identity = jh.project_field(hv.get("job_no", ""), hv.get("project", ""))
+    id_size = typ.SHEET_TITLE
+    show_id = bool(identity) and identity != jh.TBD
+    id_h = (id_size + 0.12) if show_id else 0.0
+    box = (M + inset, M + inset + id_h, PAGE_W - 2 * M - 2 * inset,
+           PAGE_H - 2 * M - 2 * inset - strip_h - id_h)
+    if show_id:
+        room = PAGE_W - 2 * M - 2 * inset
+        shown = identity
+        if len(shown) * id_size * 0.56 > room:
+            n = max(8, int(room / (id_size * 0.56)) - 1)
+            shown = shown[:n] + "…"
+        svg.text(M + inset, M + inset + id_size, shown, size=id_size, weight="bold", fill=INK)
     with palette_for(job):
         front_elevation(svg, job, box)
-    hv = jh.from_settings(job.settings or {}, job.name or "")
     jh.strip(svg, M + 0.12, PAGE_H - M - strip_h + typ.MIN_TEXT,
              PAGE_W - 2 * M - 0.24, hv, size=typ.MIN_TEXT, fill=INK)
     return svg

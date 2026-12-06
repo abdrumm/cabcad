@@ -384,8 +384,8 @@ def _right_column(svg: Svg, sh: Shelf, pl: ShelfPlan, x: float, y: float, w: flo
 
 # --------------------------------------------------------------------------- page
 def shelf_job(sh: Shelf) -> Job:
-    st = {"client": sh.client, "job_no": sh.job_no, "rev": sh.rev, "line": sh.line, "address": sh.address,
-          "site_contact": sh.site_contact, "site_phone": sh.site_phone,
+    st = {"client": sh.client, "job_no": sh.job_no, "job": sh.job, "rev": sh.rev, "line": sh.line,
+          "address": sh.address, "site_contact": sh.site_contact, "site_phone": sh.site_phone,
           "block_last": ("TYPE", "shelf")}
     return Job(name=sh.job, cabs=[], settings=st, boxes=[], codes={}, filler=None)
 

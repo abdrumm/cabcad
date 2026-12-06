@@ -38,10 +38,18 @@ FULL = dict(line="212860", address="1458 East 19th Street, Indianapolis IN 46218
             site_contact="Pat Lee", site_phone="317-555-0100")
 
 
+def test_project_field_is_job_number_plus_title():
+    assert jh.project_field("260709", "Major Tool Plant P20 Remodel") == "260709 Major Tool Plant P20 Remodel"
+    assert jh.project_field("260709", "260709 Major Tool Plant P20 Remodel") == "260709 Major Tool Plant P20 Remodel"
+    assert jh.project_field("", "Major Tool Plant P20 Remodel") == "Major Tool Plant P20 Remodel"
+    assert jh.project_field("260709", "") == "260709"
+    assert jh.project_field("", "") == jh.TBD
+
+
 def test_shelf_pdf_shows_every_header_field(tmp_path):
     text = _pdf_text(write_shelf(_shelf(**FULL), tmp_path, "s")["pdf"])
     for want in ("JOB #", "260709", "LINE", "212860", "CLIENT", "Design & Build Corporation", "PROJECT",
-                 "Major Tool Plant P20 Remodel", "ADDRESS", "1458 East 19th Street, Indianapolis IN 46218",
+                 "260709 Major Tool Plant P20 Remodel", "ADDRESS", "1458 East 19th Street, Indianapolis IN 46218",
                  "CONTACT", "Pat Lee", "317-555-0100"):
         assert want in text, want
 
