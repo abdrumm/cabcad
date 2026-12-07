@@ -148,7 +148,7 @@ def load_kitchen(path: Path) -> tuple[dict, list[dict]]:
                              "job", "client", "job_no", "rev", "line", "address", "site_contact", "site_phone",
                              "finish_fronts", "finish_box", "finish_counter", "existing",
                              "pulls", "loose", "delivery", "upper_filler_side", "fronts_label", "box_label",
-                             "toe_kick", "toe_label"):
+                             "toe_kick", "toe_label", "toe_strip", "cabinet_pages"):
                     settings[key] = value
             continue
         body.append(raw)
@@ -211,6 +211,11 @@ def place_kitchen(rows: list[dict], settings: dict, source: str = "kitchen") -> 
             if shelves < 0 or shelves != int(shelves):
                 raise KitchenError(f"{source} line {number}: shelves is a whole number")
             params.open_shelves = int(shelves)
+        elif (run == "upper" and z is not None and params.doors and not params.is_microwave
+              and z > float(settings.get("upper_bottom") or 54.0) + 1.0):
+            # Shelf rule (Brook, Dec 7): an upper raised over a refrigerator gets no shelves.
+            # (A sink base never has one: its style carries no shelf.)
+            params.open_shelves = 0
         pulls = (row.get("pulls") or settings.get("pulls") or "").strip().lower()
         if pulls == "loose":
             params.pulls_loose = True        # shipped loose: no holes, still counted and listed
@@ -218,9 +223,9 @@ def place_kitchen(rows: list[dict], settings: dict, source: str = "kitchen") -> 
         elif pulls not in ("", "drill"):
             raise KitchenError(f"{source} line {number}: pulls is loose or drill, not {pulls!r}")
         if run == "base":
-            # Standing rule (Brook, Dec 6): no kick face is built on; a loose strip ships instead.
-            # `# toe_kick=built` puts the kick plate back on every base.
-            params.toe_kick_plate = str(settings.get("toe_kick") or "loose").strip().lower() == "built"
+            # Standing rule (Brook, Dec 7): every base is built with the framed 4" toe kick board
+            # (Params.toe_kick_plate, on by default); the finished kick strip is loose and goes on
+            # on site.
             # The toe kick and the counter depth are called out once for the whole
             # base run, so every base in the run gets the same sizes.
             if settings.get("toe_kick_h") is not None:
@@ -297,10 +302,10 @@ TOE_STRIP_MAT = '1/4" melamine, laminated black'
 
 
 def toe_strip_count(cabs: list, settings: dict | None) -> int:
-    """Loose toe kick strips for the job: one 96" strip per 96" of base run, none when the kick plate
-    is built on or the job has no bases."""
+    """Loose finished toe kick strips for the job: one 96" strip per 96" of base run, none when the job
+    says `# toe_strip=none` or has no bases. (The framed 4" kick board is built into every base.)"""
     import math
-    if str((settings or {}).get("toe_kick") or "loose").strip().lower() == "built":
+    if str((settings or {}).get("toe_strip") or "").strip().lower() in ("none", "no", "0", "off"):
         return 0
     run = sum(c.params.width for c in cabs if c.run == "base" and c.params.has_toe_kick)
     return max(1, math.ceil(run / TOE_STRIP_L - 1e-9)) if run > 0 else 0
@@ -863,8 +868,7 @@ def write_kitchen(sheet: Path, out_dir: Path, name: str, show: bool,
     try:
         groups = nest_project(shop, float(settings.get("sheet_w", SHEET_W)),
                               float(settings.get("sheet_l", SHEET_L)), kerf,
-                              extra=(counter.parts() if counter else []) + upper_filler_pieces(shop, settings)[1]
-                                    + toe_strip_pieces(shop, settings),
+                              extra=(counter.parts() if counter else []) + upper_filler_pieces(shop, settings)[1],
                               **nest_kwargs(settings))
     except NestError as exc:
         extra = "".join(f"\n! {w}" for w in door_warns)

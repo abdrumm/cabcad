@@ -84,6 +84,7 @@ def test_callouts_parse_with_offsets_and_pages():
     assert cos[1]["offset"] == (-0.2, 0.9) and cos[1]["page"] == "front" and cos[0]["page"] == ""
 
 
+@pytest.mark.usefixtures("cabinet_pages")
 def test_every_page_has_the_banner_sizes_callouts_and_version(sheet, tmp_path):
     job = load_job(sheet)
     with sm.version_ctx(3):

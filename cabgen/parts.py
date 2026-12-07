@@ -412,8 +412,9 @@ def build_parts(p: Params) -> tuple[list[Part], Layout]:
                     length=p.toe_kick_h,
                     banding="Top edge; ends.",
                     notes=(
-                        f"The face of the toe kick, butting up to the floor. Recessed "
-                        f"{fmt(p.toe_kick_recess)} from the case front."
+                        f"Framed toe kick board: glued and screwed between the sides, sitting on the "
+                        f"floor, recessed {fmt(p.toe_kick_recess)} from the case front so the space "
+                        f"under the case is closed. The finished strip goes on later, on site."
                     ),
                 )
             )

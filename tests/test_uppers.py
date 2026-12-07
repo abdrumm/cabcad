@@ -1,3 +1,4 @@
+import pytest
 """Upper styles: 1 door (handle side), open shelves, microwave shelf with 2 doors above."""
 from pathlib import Path
 
@@ -126,6 +127,7 @@ def test_labels_nest_and_cut_list(tmp_path: Path):
         assert lab in nest, lab
 
 
+@pytest.mark.usefixtures("cabinet_pages")
 def test_client_sheet_has_a_detail_page_for_each_new_style(tmp_path: Path):
     sheet = tmp_path / "g.csv"
     sheet.write_text(group_sheet(parse_group(FORM), group_settings(FORM)))

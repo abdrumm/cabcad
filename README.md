@@ -139,13 +139,36 @@ Options: `--kerf`, `--sheet-w`, `--sheet-l`. Tests: `tests/test_nest_project.py`
 ## Carpenter 2D
 
 `python3 -m cabgen.cli client <sheet.csv> --out out/client-sheet` writes the Carpenter 2D PDF
-(`<sheet>-client-sheet.pdf`, 11x17 landscape). Page 1 is the whole kitchen. The next page is
-the countertop (laminate or solid surface), then one drawing page per cabinet style. The form
-button is **Carpenter 2D**. The old address `POST /client-sheet` still returns that PDF.
+(`<sheet>-client-sheet.pdf`, 11x17 landscape). The default packet:
+
+1. **Page 1**: front elevation as large as it fits, end view, FINISH, title block. Shelves are
+   dashed lines; every height is dimensioned, including a raised or shorter upper (U4 over a fridge).
+2. **Page 2**: plan, 3D, cabinet schedule, hardware, notes, sheet counts.
+3. The countertop page (if the job has a top).
+4. **Cut diagrams**, three 4 x 8 sheets to a page, with the edge banding totals.
+
+Every base is built with the framed 4" toe kick board (glued and screwed between the sides,
+recessed, so the space under the case is closed). It is in the cut list, the drawings, the 3D
+and the nesting. The loose finish strip is only a line on the packing list and hardware table
+(`# toe_strip=none` drops it; `# toe_label=` words the FINISH line).
+
+Shelf rule (defaults): one shelf in a base with a door over the drawer or a single door, none
+in a sink base; an upper gets its shelves from the `shelves` column, and an upper raised over
+a refrigerator (z above `upper_bottom`) gets none unless the column says so.
+
+**Per-cabinet pages (one page per distinct cabinet: front, side, top, 3D) are OFF by default.**
+Turn them on any one of three ways:
+
+- in the job CSV: `# cabinet_pages=1`
+- on the command line: `python3 -m cabgen.cli issue <job> --cabinet-pages` (or `client ... --cabinet-pages`)
+- in the environment: `CABCAD_CABINET_PAGES=1`
+
+They then follow the countertop page and the cut diagrams come last. The form button is
+**Carpenter 2D**. The old address `POST /client-sheet` still returns that PDF.
 `python3 -m cabgen.cli counter <sheet.csv> --out out/counter-2d` writes the countertop page
 alone (`counter-2d.pdf`). The form button is **Countertop 2D** (`POST /counter-2d`). That page
 is the same sheet as the one inside the Carpenter 2D PDF, not a second copy of it.
-Code: `cabgen/client_sheet.py`. Tests: `tests/test_client_sheet.py`.
+Code: `cabgen/client_sheet.py`. Tests: `tests/test_client_sheet.py`, `tests/test_carpenter_v2.py`.
 
 ## Countertop
 

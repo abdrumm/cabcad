@@ -1,3 +1,4 @@
+import pytest
 """The 2-door base (Brook, 2026-11-02): a pair of doors, no drawer, a shelf,
 on the same 33-1/2" finished height rule as the other bases.
 """
@@ -57,6 +58,7 @@ def test_two_door_base_flows_through_the_sheet(tmp_path: Path):
     assert cabs[0].params.height == 32.0
 
 
+@pytest.mark.usefixtures("cabinet_pages")
 def test_two_door_base_gets_a_client_sheet_page(tmp_path: Path):
     cabs, settings = _run({"bw1": "30", "bs1": "base2", "walls": "left"}, tmp_path)
     job = job_from(cabs, settings, "Two door base")

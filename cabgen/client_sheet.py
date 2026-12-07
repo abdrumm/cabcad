@@ -279,7 +279,7 @@ def _hdim(svg: Svg, x1, x2, y, text, size=None, ext_to=None):
     svg.text((x1 + x2) / 2, y - 0.04, text, size=size, anchor="middle", fill=DIM)
 
 
-def _vdim(svg: Svg, x, y1, y2, text, size=None, ext_to=None):
+def _vdim(svg: Svg, x, y1, y2, text, size=None, ext_to=None, at=0.5):
     if size is None:
         size = typ.MIN_TEXT
     if ext_to is not None:
@@ -288,7 +288,7 @@ def _vdim(svg: Svg, x, y1, y2, text, size=None, ext_to=None):
     svg.line(x, y1, x, y2, stroke=DIM, sw=0.006)
     for y in (y1, y2):
         svg.line(x - 0.025, y + 0.025, x + 0.025, y - 0.025, stroke=DIM, sw=0.012)
-    cy = (y1 + y2) / 2
+    cy = y1 + (y2 - y1) * at          # `at`: where along the dim the text sits, from y1
     svg.rect(x - size * 0.95, cy - len(text) * size * 0.29 - 0.03, size * 0.85,
              len(text) * size * 0.58 + 0.06, fill="#ffffff", stroke="none", sw=0)
     svg.text(x - 0.04, cy, text, size=size, anchor="middle", fill=DIM, rotate=-90)
@@ -460,7 +460,11 @@ def front_elevation(svg: Svg, job: Job, box, plan: dict | None = None) -> None:
                  weight="bold", fill=INK)
     _swing_marks(svg, job.boxes, X, Z)
     if plan:
-        front_labels(svg, job.boxes, X, Z, loose_cabs(job))
+        # the 3D drops the fixed base shelves (they hide behind the fronts); bring them back for the lines
+        shelved = job.boxes + [b for b in scene_of(job.cabs, job.settings)[0]
+                               if b.name.split(" / ")[-1] == "Shelf"]
+        shelf_lines(svg, shelved, X, Z)
+        front_labels(svg, shelved, X, Z, loose_cabs(job))
         draw_fe(svg, plan["marks"], X, Z)
 
     # tags
@@ -525,8 +529,18 @@ def front_elevation(svg: Svg, job: Job, box, plan: dict | None = None) -> None:
         ut = max(c.z + c.params.height for c in job.uppers)
         if job.bases:
             _vdim(svg, xr, Z(bh_), Z(ub), fmt_in(ub - bh_), size=0.12)
-        _vdim(svg, xr, Z(ub), Z(ut), fmt_in(ut - ub), size=0.12)
+        odd = [c for c in job.uppers
+               if abs(c.z - ub) > 0.01 or abs(c.z + c.params.height - ut) > 0.01]
+        _vdim(svg, xr, Z(ub), Z(ut), fmt_in(ut - ub), size=0.12, at=0.25 if odd else 0.5)
         _vdim(svg, xr + 0.4, Z(0), Z(ut), "overall " + ft_in(ut), size=0.13)
+        for c in odd:                            # a raised or shorter upper (over a refrigerator): its own height
+            if True:
+                xe = X(c.x + c.params.width)
+                uf = upper_filler(job.cabs, job.settings)
+                if uf and abs(uf["x0"] - (c.x + c.params.width)) < 0.01:
+                    xe = X(uf["x1"])
+                _vdim(svg, xe + 0.28, Z(c.z), Z(c.z + c.params.height), fmt_in(c.params.height), size=0.12,
+                      ext_to=xe + 0.03)
         svg.line(xr - 0.1, Z(ub), xr + 0.6, Z(ub), stroke=SOFT, sw=0.004, dash="0.03,0.03")
     draw_callouts(svg, job, X, Z, "front")
     return None
@@ -567,6 +581,62 @@ def draw_callouts(svg: Svg, job: Job, X, Z, page: str, only: dict | None = None)
 NO_DRILL = "NO DRILL - pulls ship loose"
 
 
+def _shelves(boxes, X, Z) -> list:
+    """(y, x0, x1) on the elevation of every adjustable shelf."""
+    out = []
+    for b in boxes:
+        if b.name.split(" / ")[-1].startswith(("Shelf", "Open shelf")):
+            out.append((Z(b.pos[2] + b.size[2] / 2), X(b.pos[0]), X(b.pos[0] + b.size[0])))
+    return out
+
+
+def _label_cy(b, X, Z, shelves) -> float:
+    """Where a front's size label sits: centred, or lifted just above a shelf line that would
+    run through it."""
+    cy = Z(b.pos[2] + b.size[2] / 2)
+    x0, x1 = X(b.pos[0]), X(b.pos[0] + b.size[0])
+    top = Z(b.pos[2] + b.size[2])
+    for y, sx0, sx1 in shelves:
+        if sx1 < x0 or sx0 > x1:
+            continue
+        if cy - 0.13 < y < cy + 0.5:
+            new = y - 0.6
+            if new - 0.15 > top:
+                return new
+    return cy
+
+
+def shelf_lines(svg: Svg, boxes, X, Z) -> None:
+    """Dashed line at every adjustable shelf, across its cabinet; it breaks around a size label."""
+    shelves = _shelves(boxes, X, Z)
+    zones = []
+    for b in boxes:
+        if b.name.split(" / ")[-1].startswith(("Door", "Drawer front", "False front")):
+            cx = X(b.pos[0] + b.size[0] / 2)
+            fw = b.size[0] * (X(1) - X(0))
+            cy = _label_cy(b, X, Z, shelves)
+            half = min(fw / 2, 0.95)
+            zones.append((cx - half, cx + half, cy - 0.13, cy + 0.5))
+    for y, x0, x1 in shelves:
+        segs = [(x0, x1)]
+        for zx0, zx1, zy0, zy1 in zones:
+            if not (zy0 < y < zy1):
+                continue
+            nxt = []
+            for a, c in segs:
+                if zx1 < a or zx0 > c:
+                    nxt.append((a, c))
+                else:
+                    if zx0 > a:
+                        nxt.append((a, zx0))
+                    if zx1 < c:
+                        nxt.append((zx1, c))
+            segs = nxt
+        for a, c in segs:
+            if c - a > 0.05:
+                svg.line(a, y, c, y, stroke="#56606b", sw=0.008, dash="0.1,0.06")
+
+
 def loose_cabs(job: Job) -> set[str]:
     return {c.name for c in job.cabs if c.params.pulls_loose and (c.params.doors or c.params.drawers)}
 
@@ -574,6 +644,7 @@ def loose_cabs(job: Job) -> set[str]:
 def front_labels(svg: Svg, boxes, X, Z, loose=()) -> None:
     """Size of every door and drawer front, W x H, on the front itself. Cabinets named in `loose`
     (pulls ship loose) get a small red NO DRILL note on each front."""
+    shelves = _shelves(boxes, X, Z)
     for b in boxes:
         name = b.name.split(" / ")[-1]
         if not name.startswith(("Door", "Drawer front", "False front")):
@@ -584,7 +655,7 @@ def front_labels(svg: Svg, boxes, X, Z, loose=()) -> None:
         lum = (0.299 * int(col[0:2], 16) + 0.587 * int(col[2:4], 16) + 0.114 * int(col[4:6], 16))
         ink = "#ffffff" if lum < 140 else INK
         kind = "FALSE FRONT" if name.startswith("False") else ("DRAWER" if name.startswith("Drawer") else "DOOR")
-        cx, cy = X(x + dx / 2), Z(z + dz / 2)
+        cx, cy = X(x + dx / 2), _label_cy(b, X, Z, shelves)
         size = typ.MIN_TEXT * 1.1
         if (dx * (X(1) - X(0))) < 0.9:                         # a narrow front: two lines
             svg.text(cx, cy - 0.02, f"{fmt_in(dx)} x", size=size, anchor="middle", weight="bold", fill=ink)
@@ -1493,6 +1564,14 @@ def render_pages(job: Job, date: str | None = None) -> list[Svg]:
         return _render_pages(shop, date)
 
 
+def cabinet_pages_on(job: Job) -> bool:
+    """One page per distinct cabinet (front, side, top, 3D) is OFF by default. Turn it on with
+    `# cabinet_pages=1` in the job CSV, or CABCAD_CABINET_PAGES=1 in the environment."""
+    import os
+    from .kitchen import truthy
+    return truthy((job.settings or {}).get("cabinet_pages"), truthy(os.environ.get("CABCAD_CABINET_PAGES")))
+
+
 def _render_pages(job: Job, date: str | None = None) -> list[Svg]:
     """Page 1 elevations + title block, page 2 details (plan, 3D, cabinets, hardware, notes, sheet
     counts), the countertop page, one page per style, then a cut diagram per 4x8 sheet."""
@@ -1505,9 +1584,11 @@ def _render_pages(job: Job, date: str | None = None) -> list[Svg]:
     except NestError as exc:
         nest_error = str(exc)
     sheets = npg.sheet_pages(groups)
-    styles = style_groups(job)
+    items = [(g, sh, (sh.index, len(g.sheets))) for g, sh in sheets]
+    chunks = [items[i:i + npg.PER_PAGE] for i in range(0, len(items), npg.PER_PAGE)]
+    styles = style_groups(job) if cabinet_pages_on(job) else []   # per-cabinet pages are an option
     extra = 1 if job.counter else 0
-    total = 2 + extra + len(styles) + len(sheets)
+    total = 2 + extra + len(styles) + len(chunks)
     first = _render(job, date, page=f"1 of {total}")
     pages = [first, details_page(job, date, f"2 of {total}", with_end=not first.meta.get("end_view"),
                                  groups=groups, kerf=kerf, nest_error=nest_error)]
@@ -1515,11 +1596,8 @@ def _render_pages(job: Job, date: str | None = None) -> list[Svg]:
         pages.append(counter_page(job, date, f"3 of {total}"))
     for i, (style, cabs) in enumerate(styles, start=3 + extra):
         pages.append(detail_page(job, style, cabs, date, f"{i} of {total}"))
-    n = len(pages)
-    for g in groups.values():
-        for sh in g.sheets:
-            n += 1
-            pages.append(npg.nest_sheet_page(job, g, sh, (sh.index, len(g.sheets)), date, f"{n} of {total}", kerf))
+    for chunk in chunks:
+        pages.append(npg.nest_sheets_page(job, chunk, date, f"{len(pages) + 1} of {total}", kerf))
     return pages
 
 

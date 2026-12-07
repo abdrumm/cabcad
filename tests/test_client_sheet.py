@@ -1,3 +1,4 @@
+import pytest
 """Client sheet: one page, all four views, no Omacad."""
 import shutil
 from pathlib import Path
@@ -65,6 +66,7 @@ def test_countertop_2d_is_the_same_sheet_alone(tmp_path: Path):
         assert pdf.name == "counter-2d.pdf" and pdf.read_bytes()[:5] == b"%PDF-"
 
 
+@pytest.mark.usefixtures("cabinet_pages")
 def test_one_detail_page_per_style_about_one_cabinet_only():
     job = load_job(ROOT / "jobs" / "sample-kitchen.csv")
     groups = style_groups(job)

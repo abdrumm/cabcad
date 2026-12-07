@@ -131,6 +131,7 @@ def test_sizes_out_of_range_are_refused():
         group_settings({**base, "depth": "24", "counter_depth": "20"})
 
 
+@pytest.mark.usefixtures("cabinet_pages")
 def test_side_view_calls_out_the_toe_kick_recess(tmp_path: Path):
     cabs, settings = _run({"bw1": "30", "bs1": "base2", "walls": "left",
                            "toe_kick_recess": "2.5"}, tmp_path)

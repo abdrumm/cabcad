@@ -30,7 +30,7 @@ name,style,width,run,height,depth,z,left,right,handle,shelves
 Upper 1,upper1,24,upper,36,,,open,wall,right,2
 Upper 2,upper,36,upper,36,,,wall,wall,,2
 Upper 3,upper1,24,upper,36,,,wall,open,left,2
-Upper 4,upper,36,upper,18,,72,wall,wall,,0
+Upper 4,upper,36,upper,18,,72,wall,wall,,
 Base 1,1d1d,24,base,34.5,,,open,wall,right,
 Base 2,sink,36,base,34.5,,,wall,wall,,
 Base 3,1d1d,24,base,34.5,,,wall,open,right,
@@ -122,23 +122,24 @@ def test_cut_diagrams_match_the_sheet_counts(job, pages):
     assert kerf == pytest.approx(0.1875)
     total = sum(n for _k, n in counts)
     nest = [p for p in pages if "Cut diagram" in p.to_string()]
-    assert len(nest) == total
+    assert len(nest) == -(-total // 3)                      # three sheets to a page
+    assert len(pages) == 2 + len(nest)                      # overview, details, cut pages: no per-cabinet pages
     page2 = pages[1].to_string()
     for key, n in counts:
         assert key.replace('"', "&quot;") in page2
     names = [k for k, _n in counts]
-    assert any("laminated black" in k for k in names)        # the loose toe kick strip
+    assert not any("laminated" in k for k in names)          # the loose strip is not nested any more
     assert any("PL fronts" in k for k in names) and any("back panels" in k for k in names)
     for p in nest:
         t = p.to_string()
         assert "kerf 3/16" in t and "EDGE BANDING" in t
 
 
-def test_toe_kick_is_not_built_on(job):
+def test_toe_kick_is_a_framed_board_on_every_base(job):
     from cabgen.parts import build_parts
     for c in job.bases:
         names = [p.name for p in build_parts(c.params)[0]]
-        assert "Toe kick plate" not in names and "Toe kick stile, back" in names
+        assert "Toe kick plate" in names and "Toe kick stile, back" in names
 
 
 def test_edge_banding_totals_use_exposed_edges_plus_ten_percent(job):
@@ -162,3 +163,57 @@ def test_packing_list_has_strip_banding_and_sheets(job, tmp_path):
     t = out["svg"].read_text(encoding="utf-8") if hasattr(out["svg"], "read_text") else open(out["svg"]).read()
     assert "toe kick strip," in t and "LF incl. 10%" in t and "SHEETS" in t
     assert "NO DRILL - pulls ship loose" in t and "DO NOT DRILL FOR PULLS - PULLS SHIP LOOSE" not in t
+
+
+# --- v4 (Brook, Dec 7 2026) -------------------------------------------------------------------
+
+def _shelf_counts(job):
+    from cabgen.parts import build_parts
+    out = {}
+    for c in job.cabs:
+        out[c.name] = sum(getattr(p, "qty", 1) for p in build_parts(c.params)[0] if "shelf" in p.name.lower())
+    return out
+
+
+def test_shelf_rule_is_the_generator_default(job):
+    n = _shelf_counts(job)
+    assert n["Base 1"] == 1 and n["Base 3"] == 1            # one under the drawer, single door
+    assert n["Base 2"] == 0                                   # sink base: none
+    assert n["Upper 1"] == n["Upper 2"] == n["Upper 3"] == 2  # two, evenly spaced
+    assert n["Upper 4"] == 0                                  # raised over the refrigerator: default 0, not stated
+
+
+def test_shelves_are_dashed_lines_on_page_one(pages):
+    t = pages[0].to_string()
+    dashed = re.findall(r'<line [^>]*stroke="#56606b"[^>]*stroke-dasharray="0.1,0.06"', t) \
+        or re.findall(r'<line [^>]*stroke-dasharray="0.1,0.06"[^>]*stroke="#56606b"', t)
+    assert len(dashed) >= 8                                   # 3 uppers x 2 + 2 bases, some broken round a label
+
+
+def test_u4_case_height_is_dimensioned_on_page_one(pages):
+    t = pages[0].to_string()
+    assert '>18&quot;</text>' in t and "rotate(-90" in t
+
+
+def test_per_cabinet_pages_are_off_by_default_and_come_back_with_the_option(job, pages, monkeypatch, tmp_path):
+    assert len(style_groups(job)) >= 4 and not any("WHAT IT IS" in p.to_string() for p in pages)
+    names = [p.to_string() for p in pages]
+    assert sum("Cut diagrams" in t for t in names) == len(pages) - 2
+    monkeypatch.setenv("CABCAD_CABINET_PAGES", "1")
+    more = render_pages(job, date="December 6, 2026")
+    assert len(more) == len(pages) + len(style_groups(job))
+    monkeypatch.delenv("CABCAD_CABINET_PAGES")
+    p = tmp_path / "opt.csv"
+    p.write_text("# cabinet_pages=1\n" + CSV, encoding="utf-8")
+    assert len(render_pages(load_job(p), date="December 6, 2026")) == len(more)
+
+
+def test_framed_toe_kick_is_in_the_cut_list_and_3d_and_the_loose_strip_is_not_nested(job):
+    groups, _k = job_nest(job)
+    labels = [pc.label for g in groups.values() for sh in g.sheets for pc in (pl.piece for pl in sh.placed)]
+    for tag in ("B1-TK", "B2-TK", "B3-TK"):
+        assert tag in labels
+    assert not any("strip" in lab.lower() for lab in labels)
+    hw = kitchen_hardware(job.cabs, job.settings)
+    assert any("toe kick strip" in str(i).lower() for i in hw)
+    assert sum("Toe kick plate" in b.name for b in job.boxes) == 3      # the 3D shows the board

@@ -67,7 +67,7 @@ def _mm(text: str) -> float:
 
 def banding_totals(job) -> list[dict]:
     """[{label, width, thk_mm, raw_lf, lf}] for the job, sorted fronts first."""
-    from .kitchen import toe_strip_pieces, upper_filler_pieces
+    from .kitchen import upper_filler_pieces
     from .nest_project import is_front
     from .parts import build_parts
     st = job.settings or {}
@@ -85,7 +85,7 @@ def banding_totals(job) -> list[dict]:
         parts, _ = build_parts(cab.params)
         for part in parts:
             add(part, part.qty, _mm(cab.params.edge_banding))
-    for part, _labels in upper_filler_pieces(job.cabs, st)[1] + toe_strip_pieces(job.cabs, st):
+    for part, _labels in upper_filler_pieces(job.cabs, st)[1]:      # the loose strip is not nested or banded
         add(part, part.qty, FRONT_THK_MM)
     out = []
     for (color, width, thk), inches in sorted(acc.items(), key=lambda kv: (kv[0][0].endswith("match") is False, kv[0])):

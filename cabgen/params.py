@@ -312,7 +312,7 @@ class Params:
     # --- style-driven -------------------------------------------------------
     has_counter: bool = True
     has_toe_kick: bool = True
-    toe_kick_plate: bool = True       # False: no kick face built on; a loose strip ships with the job
+    toe_kick_plate: bool = True       # framed 4" kick board between the sides; the finished strip is loose
     drawers: int = 1
     doors: int = 2
     has_shelf: bool = False

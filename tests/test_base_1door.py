@@ -1,3 +1,4 @@
+import pytest
 """Single-door base: the pull sits on the handle edge, same side rule as a 1-door upper.
 
 The holes stay the base-door distance down from the top. A pair of doors and every
@@ -183,6 +184,7 @@ def test_form_exposes_the_handle_side_like_an_upper(tmp_path: Path):
     assert placed[0].params.handle_side == "right" and placed[0].params.doors == 1
 
 
+@pytest.mark.usefixtures("cabinet_pages")
 def test_client_sheet_shows_the_handle_side(tmp_path: Path):
     form = {"bw1": "18", "bs1": "base1", "bh1": "left", "walls": "left"}
     sheet = tmp_path / "base.csv"

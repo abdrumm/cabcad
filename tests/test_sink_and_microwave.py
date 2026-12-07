@@ -1,3 +1,4 @@
+import pytest
 """Sink base (false front, vertical front board) and the 12" microwave upper with its
 projecting shelf (Brook, 2026-10-27)."""
 from pathlib import Path
@@ -130,6 +131,7 @@ FORM = {"uw1": "27", "us1": "upper", "uw2": "30", "us2": "microwave",
         "bw3": "30", "bs3": "sink", "bd3": "6", "walls": "left", "counter": "laminate"}
 
 
+@pytest.mark.usefixtures("cabinet_pages")
 def test_client_sheet_renders_sink_and_microwave_pages(tmp_path: Path):
     from cabgen.client_sheet import render_pages
     job = _job(tmp_path, FORM)

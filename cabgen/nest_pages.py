@@ -28,11 +28,10 @@ FILLS = {"front": "#eef0f2", "box": "#ffffff", "back": "#ffffff"}
 
 def job_nest(job) -> tuple[dict[str, Group], float]:
     """The whole-job nest for the shop cabinets: (groups by material, kerf). {} when nothing nests."""
-    from .kitchen import toe_strip_pieces, upper_filler_pieces
+    from .kitchen import upper_filler_pieces
     st = job.settings or {}
     kerf = float(st.get("kerf", KERF))
-    extra = (job.counter.parts() if job.counter else []) + upper_filler_pieces(job.cabs, st)[1] \
-        + toe_strip_pieces(job.cabs, st)
+    extra = (job.counter.parts() if job.counter else []) + upper_filler_pieces(job.cabs, st)[1]
     groups = nest_project(job.cabs, float(st.get("sheet_w", SHEET_W)), float(st.get("sheet_l", SHEET_L)),
                           kerf, extra=extra, **nest_kwargs(st))
     return groups, kerf
@@ -145,72 +144,84 @@ def _arrow(svg: Svg, x1, y, x2, color=SOFT) -> None:
                  stroke=color, sw=0.002)
 
 
-def nest_sheet_page(job, group: Group, sheet: Sheet, n_of: tuple[int, int], date: str, page: str,
-                    kerf: float) -> Svg:
+PER_PAGE = 3                     # cut diagrams per page (Brook, Dec 7)
+
+
+def _vgrain(svg: Svg, x, y1, y2, color=SOFT) -> None:
+    svg.line(x, y1, x, y2, stroke=color, sw=0.008)
+    for ye, d in ((y1, 1), (y2, -1)):
+        svg.poly([(x, ye), (x - 0.035, ye + d * 0.09), (x + 0.035, ye + d * 0.09)], fill=color,
+                 stroke=color, sw=0.002)
+
+
+def nest_sheets_page(job, items: list, date: str, page: str, kerf: float) -> Svg:
+    """Up to three 4 x 8 sheets side by side, each stood on its short edge (96" up the page).
+    `items` is [(group, sheet, (n, of))]. Parts carry cabinet, part name and size; a part too
+    small for its name goes in the KEY under the sheets. Sizes read length x width."""
     from . import client_sheet as cs
-    svg = Svg(PAGE_W, PAGE_H)
-    cs.begin_sheet(svg, job, date, "Cut diagram", page, banner=False)
-    ux, uy = M + 0.2, M + 0.3
-    svg.text(ux, uy, material_title(group.key), size=typ.inch(18), weight="bold", fill=INK)
-    svg.text(ux + _tw(material_title(group.key), typ.inch(18), True) + 0.3, uy,
-             f"sheet {n_of[0]} of {n_of[1]}", size=typ.inch(14), fill=SOFT)
-    svg.text(PAGE_W - M - 0.2, uy, f'4 x 8 sheet  ·  kerf {fmt_in(kerf)}', size=typ.inch(14),
-             weight="bold", anchor="end", fill=INK)
-    sub = ("GRAIN along the 96\" length" if group.grain else "no grain: parts may turn")
-    svg.text(ux, uy + 0.26, f"{sub}  ·  sizes as drawn: across x down  ·  {len(sheet.placed)} parts",
-             size=typ.MIN_TEXT * 1.1, fill=SOFT)
-
     from .edgeband import banding_block, banding_totals
-    banding_block(svg, banding_totals(job), ux, PAGE_H - M - 0.95, typ.MIN_TEXT, INK, SOFT)
+    ux, uy = M + 0.2, M + 0.3
+    full_bottom = PAGE_H - M - 0.85
 
-    L, W = sheet.sheet_l, sheet.sheet_w
-    ox, oy = ux + 0.3, uy + 0.95
-    sc = (PAGE_W - 2 * M - 0.2 - 0.3 - 0.85) / L
-    X = lambda v: ox + v * sc
-    Y = lambda v: oy + v * sc
-    fill = FILLS["front"] if "PL" in group.key else FILLS["box"]
-    svg.rect(X(0), Y(0), L * sc, W * sc, fill="#ffffff", stroke=INK, sw=0.02)
-    # overall dimensions
-    _arrow(svg, X(0), oy - 0.2, X(L))
-    svg.rect(X(L / 2) - 0.55, oy - 0.32, 1.1, 0.2, fill="#ffffff", stroke="none", sw=0)
-    svg.text(X(L / 2), oy - 0.17, fmt_in(L) + "  (8')", size=typ.MIN_TEXT, anchor="middle", fill=SOFT)
-    svg.line(X(L) + 0.2, Y(0), X(L) + 0.2, Y(W), stroke=SOFT, sw=0.008)
-    svg.text(X(L) + 0.34, Y(W / 2), fmt_in(W) + "  (4')", size=typ.MIN_TEXT, anchor="middle", fill=SOFT,
-             rotate=90)
-    if group.grain:
-        _arrow(svg, X(0) + 0.1, oy - 0.45, X(0) + 1.7, color=INK)
-        svg.text(X(0) + 1.85, oy - 0.41, "GRAIN", size=typ.MIN_TEXT, weight="bold", fill=INK)
+    def draw(svg: Svg, bottom: float) -> list:
+        L, W = items[0][1].sheet_l, items[0][1].sheet_w
+        top = uy + 0.5
+        sc = (bottom - top - 0.22) / L
+        pitch = (PAGE_W - 2 * M - 0.4) / PER_PAGE
+        key: list = []
+        for col, (group, sheet, (n, of)) in enumerate(items):
+            cx0 = ux + col * pitch
+            svg.text(cx0, uy, material_title(group.key), size=typ.inch(11), weight="bold", fill=INK)
+            svg.text(cx0, uy + 0.2, f"sheet {n} of {of}  ·  " + ("GRAIN along the 96\" side" if group.grain else "no grain")
+                     + f"  ·  {len(sheet.placed)} parts  ·  4 x 8, kerf {fmt_in(kerf)}", size=typ.MIN_TEXT, fill=SOFT)
+            ox, oy = cx0 + 0.3, top + 0.22
+            X = lambda v: ox + v * sc                  # across the sheet (the 48" way)
+            Y = lambda v: oy + v * sc                  # along the sheet (the 96" way)
+            fill = FILLS["front"] if "PL" in group.key else FILLS["box"]
+            svg.rect(ox, oy, W * sc, L * sc, fill="#ffffff", stroke=INK, sw=0.02)
+            svg.text(ox + W * sc / 2, oy - 0.06, fmt_in(W) + "  (4')", size=typ.MIN_TEXT, anchor="middle", fill=SOFT)
+            svg.text(ox - 0.1, oy + L * sc / 2, fmt_in(L) + "  (8')", size=typ.MIN_TEXT, anchor="middle", fill=SOFT,
+                     rotate=-90)
+            if group.grain:
+                _vgrain(svg, ox + W * sc + 0.12, oy + 0.1, oy + 1.4, color=INK)
+            for r in sheet.leftovers():
+                if r.kind == "offcut":
+                    svg.rect(X(r.y), Y(r.x), r.dy * sc, r.dx * sc, fill="#fafafa", stroke="#9aa3ad", sw=0.008,
+                             dash="0.06,0.04")
+                    _try(svg, X(r.y), Y(r.x), r.dy * sc, r.dx * sc,
+                         [(f"offcut {fmt_in(r.dx)} x {fmt_in(r.dy)}", False)], typ.MIN_TEXT, r.dx > r.dy * 1.3)
+                else:
+                    hatch(svg, X(r.y), Y(r.x), r.dy * sc, r.dx * sc, spacing=0.06, sw=0.005, stroke="#b8bec6")
+            for q in sheet.placed:
+                x, y, w, h = X(q.y), Y(q.x), q.dy * sc, q.dx * sc
+                svg.rect(x, y, w, h, fill=fill, stroke=INK, sw=0.012)
+                if not label_part(svg, q, x, y, w, h):
+                    key.append((col + 1, q))
+        return key
 
-    for r in sheet.leftovers():
-        if r.kind == "offcut":
-            svg.rect(X(r.x), Y(r.y), r.dx * sc, r.dy * sc, fill="#fafafa", stroke="#9aa3ad", sw=0.008,
-                     dash="0.06,0.04")
-            _try(svg, X(r.x), Y(r.y), r.dx * sc, r.dy * sc,
-                 [(f"offcut {fmt_in(r.dx)} x {fmt_in(r.dy)}", False)], typ.MIN_TEXT, r.dy > r.dx * 1.3)
-        else:
-            hatch(svg, X(r.x), Y(r.y), r.dx * sc, r.dy * sc, spacing=0.06, sw=0.005, stroke="#b8bec6")
-
-    key: list = []
-    for p in sheet.placed:
-        x, y, w, h = X(p.x), Y(p.y), p.dx * sc, p.dy * sc
-        svg.rect(x, y, w, h, fill=fill, stroke=INK, sw=0.012)
-        if group.grain and w > 1.0 and h > 0.55:
-            _arrow(svg, x + 0.12, y + 0.14, x + min(0.8, w * 0.4))
-        if not label_part(svg, p, x, y, w, h):
-            key.append(p)
-
-    # key for parts too small to carry their name
-    ky = oy + W * sc + 0.4
+    # trial passes count the parts too small to name; the sheets then leave room for their key
+    rows, bottom = 0, full_bottom
+    for _ in range(4):
+        n_key = len(draw(Svg(PAGE_W, PAGE_H), bottom))
+        need = -(-n_key // 2)                 # two key columns, clear of the title block
+        if need <= rows:
+            break
+        rows = need
+        bottom = full_bottom - max(0.0, 0.17 * (rows + 1) - 0.45)
+    svg = Svg(PAGE_W, PAGE_H)
+    cs.begin_sheet(svg, job, date, "Cut diagrams", page, banner=False)
+    key = draw(svg, bottom)
+    banding_block(svg, banding_totals(job), ux, PAGE_H - M - 0.62, typ.MIN_TEXT, INK, SOFT)
     if key:
-        svg.text(ux, ky, "KEY", size=typ.MIN_TEXT, weight="bold", fill=INK)
-        per = 5
-        colw = 4.1
-        for i, p in enumerate(key):
-            col, row = divmod(i, per)
-            svg.text(ux + col * colw, ky + 0.17 * (row + 1),
-                     f"{p.piece.label}  {p.piece.cabinet}, {part_name(p.piece)}  {fmt_in(p.dx)} x {fmt_in(p.dy)}",
+        kx, ky = ux + 4.4, bottom + 0.3
+        svg.text(kx, ky, "KEY  (parts too small to carry a name)", size=typ.MIN_TEXT, weight="bold", fill=INK)
+        for i, (col, q) in enumerate(key):
+            c, r = divmod(i, max(rows, -(-len(key) // 2)))
+            svg.text(kx + c * 3.6, ky + 0.17 * (r + 1),
+                     f"{col}: {q.piece.label}  {q.piece.cabinet}, {part_name(q.piece)}  {fmt_in(q.dx)} x {fmt_in(q.dy)}",
                      size=typ.MIN_TEXT, fill=INK)
-    for q in group.oversize if n_of[0] == 1 else []:
-        svg.text(ux, ky + 0.9, f"NOT NESTED, longer than a sheet: {q.part} {fmt_in(q.width)} x {fmt_in(q.length)}",
-                 size=typ.MIN_TEXT, weight="bold", fill=RED)
+    for group, _sh, (n, _of) in items:
+        for q in group.oversize if n == 1 else []:
+            svg.text(ux, bottom + 0.2, f"NOT NESTED, longer than a sheet: {q.part} {fmt_in(q.width)} x {fmt_in(q.length)}",
+                     size=typ.MIN_TEXT, weight="bold", fill=RED)
     return svg
