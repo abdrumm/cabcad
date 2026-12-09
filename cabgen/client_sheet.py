@@ -408,7 +408,8 @@ def elev_plan(job: Job, box, avoid=None) -> dict:
             "bottom": floor + B, "side": side, "xr_extra": 0.45 if right_fe else 0.0, "marks": fes}
 
 
-def front_elevation(svg: Svg, job: Job, box, plan: dict | None = None) -> None:
+def front_elevation(svg: Svg, job: Job, box, plan: dict | None = None, details: bool = True,
+                    heading: bool = True) -> None:
     bx, by, bw, bh = box
     span_b, span_u = job.run_span("base"), job.run_span("upper")
     spans = [s for s in (span_b, span_u) if s]
@@ -419,7 +420,8 @@ def front_elevation(svg: Svg, job: Job, box, plan: dict | None = None) -> None:
     title = "EXISTING CABINETS" if existing else "FRONT ELEVATION"
     if plan:
         s, ox, floor = plan["s"], plan["ox"], plan["floor"]
-        _heading(svg, bx, by + 0.2, title, plan["words"])
+        if heading:
+            _heading(svg, bx, by + 0.2, title, plan["words"])
     else:
         lpad = 1.05 if any(c["anchor"] == "left" and c["page"] in ("", "front")
                            for c in sm.parse_callouts(job.settings or {})) else 0.0
@@ -463,8 +465,9 @@ def front_elevation(svg: Svg, job: Job, box, plan: dict | None = None) -> None:
         # the 3D drops the fixed base shelves (they hide behind the fronts); bring them back for the lines
         shelved = job.boxes + [b for b in scene_of(job.cabs, job.settings)[0]
                                if b.name.split(" / ")[-1] == "Shelf"]
-        shelf_lines(svg, shelved, X, Z)
-        front_labels(svg, shelved, X, Z, loose_cabs(job))
+        if details:          # install packet: no shelf lines, no door sizes, no NO DRILL
+            shelf_lines(svg, shelved, X, Z)
+            front_labels(svg, shelved, X, Z, loose_cabs(job))
         draw_fe(svg, plan["marks"], X, Z)
 
     # tags
@@ -542,8 +545,22 @@ def front_elevation(svg: Svg, job: Job, box, plan: dict | None = None) -> None:
                 _vdim(svg, xe + 0.28, Z(c.z), Z(c.z + c.params.height), fmt_in(c.params.height), size=0.12,
                       ext_to=xe + 0.03)
         svg.line(xr - 0.1, Z(ub), xr + 0.6, Z(ub), stroke=SOFT, sw=0.004, dash="0.03,0.03")
-    draw_callouts(svg, job, X, Z, "front")
+    if details:
+        draw_callouts(svg, job, X, Z, "front")
+    else:
+        _install_levels(svg, job, X, Z, xr)
     return None
+
+
+def _install_levels(svg: Svg, job: Job, X, Z, xr: float) -> None:
+    """Install packet: the height above the floor at the bottom of the uppers (and of any raised
+    upper), written beside the height chain on the right."""
+    if not job.uppers:
+        return
+    ub = min(c.z for c in job.uppers)
+    levels = [ub] + sorted({c.z for c in job.uppers if c.z - ub > 0.01})
+    for z in levels:
+        svg.text(xr + 0.68, Z(z) + 0.04, f"{fmt_in(z)} AFF", size=typ.MIN_TEXT, fill=DIM)
 
 
 def _extent(job: Job, name: str):

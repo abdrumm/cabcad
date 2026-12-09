@@ -313,6 +313,11 @@ def cmd_issue(args: argparse.Namespace) -> int:
         if sheet is None:
             srcs = sorted((js.job_dir(no) / "sources").glob("*.csv")) if (js.job_dir(no) / "sources").is_dir() else []
             sheet = srcs[0] if srcs else None
+        if sheet and "install" in only:  # installer quote packet, only when asked for
+            from .hyatt_packet import write_install_packet
+            kjob = load_job(sheet, job.get("project") or None)
+            run("Install Packet", f"{no} Hyatt Install",
+                lambda d, s, date: write_install_packet(kjob, d, s, png=True, date=date))
         if sheet and want("carpenter"):
             kjob = load_job(sheet, job.get("project") or None)
             run("Carpenter 2D", f"{no} Carpenter 2D",
@@ -554,7 +559,7 @@ def build_parser() -> argparse.ArgumentParser:
     iss.add_argument("job_no")
     iss.add_argument("--out", help="folder (default out/<job no> in the CabCad folder)")
     iss.add_argument("--sheet", help="the kitchen CSV (default: the job's saved source CSV)")
-    iss.add_argument("--only", help="comma list: carpenter, counter, packing, shelf, ss")
+    iss.add_argument("--only", help="comma list: carpenter, counter, packing, shelf, ss, install")
     iss.add_argument("--first-version", type=int, default=1, help="the version a never-issued drawing starts at")
     iss.add_argument("--cabinet-pages", action=argparse.BooleanOptionalAction, default=None,
                      help="one page per distinct cabinet in the Carpenter 2D: on by default, "

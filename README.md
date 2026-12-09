@@ -196,3 +196,15 @@ Rules and assumptions: `~/Work/cabinet-shop-standards.md` section 3. Code: `cabg
   seam (3" per piece), dogbone pockets 1/2" deep, adhesive, dogbone clamps at install.
 - Out: `<job>-counter.md` (parts, takeoff, seams, assumptions), counter parts in the cut list and
   nest (labels `CT1-...`), and a countertop page (page 2) in the client sheet.
+
+## Install packet (Hyatt quote request)
+
+`python3 -m cabgen.cli issue <job> --only install` writes `<job> Hyatt Install vN` (17 x 11, one
+sheet, `cabgen/hyatt_packet.py`). It is made for an outside installer quoting the install: the
+cabinets arrive built, so the sheet is only the front elevation in install order with install
+dimensions (cabinet widths, run lengths, base height, bottom of the uppers above the floor as
+"AFF", upper heights, fillers), a job header block (Job #, Client, Project, Install address, Site
+contact, Site phone, Install date / time; unknown prints TBD, and so does a value that starts with
+"TBD") and a few install notes built from the job data. No shop content: no door sizes, NO DRILL,
+shelf lines or cut list. Optional settings `# install_date=` / `# install_time=` (or
+`# install_datetime=`). Only issued when `install` is named in `--only`.
