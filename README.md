@@ -153,6 +153,12 @@ recessed, so the space under the case is closed). It is in the cut list, the dra
 and the nesting. The loose finish strip is only a line on the packing list and hardware table
 (`# toe_strip=none` drops it; `# toe_label=` words the FINISH line).
 
+Per-cabinet pages (v7, Brook Dec 9 2026): the side view draws each base side panel as ONE outline
+with the 3" x 4" toe-kick notch cut out of the lower front corner. The "kick 3"" dimension runs
+from the case front plane back to the toe-board front plane. Each adjustable shelf is two parallel
+dashed lines 0.75" apart, with a note under the lowest one, e.g. "(1) shelf 22.25 in" (count =
+shelves of that width; width = interior - 0.25", the same width as the cut list and cut diagrams).
+
 Shelf rule (defaults): one shelf in a base with a door over the drawer or a single door, none
 in a sink base; an upper gets its shelves from the `shelves` column, and an upper raised over
 a refrigerator (z above `upper_bottom`) gets none unless the column says so.

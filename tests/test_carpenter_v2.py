@@ -236,3 +236,55 @@ def test_framed_toe_kick_is_in_the_cut_list_and_3d_and_the_loose_strip_is_not_ne
     hw = kitchen_hardware(job.cabs, job.settings)
     assert any("toe kick strip" in str(i).lower() for i in hw)
     assert sum("Toe kick plate" in b.name for b in job.boxes) == 3      # the 3D shows the board
+
+
+# --- v7 (Brook, Dec 9 2026) -------------------------------------------------------------------
+
+def _cabinet_pages(job, pages):
+    groups = style_groups(job)
+    return {tuple(job.codes[c.name] for c in cabs): pages[2 + i].to_string() for i, (_s, cabs) in enumerate(groups)}
+
+
+def _attrs(tag):
+    return dict(re.findall(r'([\w-]+)="([^"]*)"', tag))
+
+
+def test_side_view_draws_the_side_panel_as_one_notched_piece(job, pages):
+    for code in ("B1", "B2", "B3"):
+        t = _cabinet_pages(job, pages)[(code,)]
+        polys = [_attrs(m) for m in re.findall(r"<polygon [^>]*>", t)]
+        notched = [p for p in polys if len(p.get("points", "").split()) == 6]
+        assert len(notched) >= 1, code                       # one outline with the toe-kick notch
+        pts = [tuple(map(float, q.split(","))) for q in notched[0]["points"].split()]
+        xs = sorted({round(x, 3) for x, _y in pts})
+        ys = sorted({round(y, 3) for _x, y in pts})
+        assert len(xs) == 3 and len(ys) == 3, (code, pts)     # case front, notch, back / top, notch, floor
+
+
+def test_kick_dimension_runs_from_the_case_front_to_the_toe_board_front(job, pages):
+    t = _cabinet_pages(job, pages)[("B1",)]
+    poly = [p for p in (_attrs(m) for m in re.findall(r"<polygon [^>]*>", t)) if len(p.get("points", "").split()) == 6][0]
+    xs = sorted({round(float(q.split(",")[0]), 3) for q in poly["points"].split()})
+    case_front, notch = xs[0], xs[1]
+    kt = re.search(r'<text ([^>]*)>kick [^<]*</text>', t)
+    ky = float(_attrs(kt.group(1))["y"])
+    ext = []
+    for m in re.findall(r"<line [^>]*>", t):
+        a = _attrs(m)
+        x1, x2, y1, y2 = (float(a[k]) for k in ("x1", "x2", "y1", "y2"))
+        if abs(x1 - x2) < 1e-6 and min(y1, y2) < ky < max(y1, y2) + 0.1 and abs(max(y1, y2) - (ky + 0.1)) < 0.2:
+            ext.append(round(x1, 3))
+    assert any(abs(e - case_front) < 0.01 for e in ext), (ext, case_front)
+    assert any(abs(e - notch) < 0.01 for e in ext), (ext, notch)
+
+
+def test_shelves_are_two_dashed_lines_with_a_count_and_width_note_on_cabinet_pages(job, pages):
+    cp = _cabinet_pages(job, pages)
+    b1 = cp[("B1",)]
+    assert "(1) shelf 22.25 in" in b1
+    assert "(2) shelf 22.25 in" in cp[("U1",)]
+    assert "(2) shelf 34.25 in" in cp[("U2",)]
+    assert "shelf" not in cp[("B2",)] and "shelf" not in cp[("U4",)]
+    dashed = [m for m in re.findall(r"<line [^>]*>", b1) if 'stroke-dasharray="0.1,0.06"' in m]
+    ys = sorted({round(float(_attrs(m)["y1"]), 4) for m in dashed})
+    assert len(ys) == 2                                       # bottom and top of the 3/4" shelf

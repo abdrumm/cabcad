@@ -606,8 +606,15 @@ def _label_cy(b, X, Z, shelves) -> float:
     return cy
 
 
-def shelf_lines(svg: Svg, boxes, X, Z) -> None:
-    """Dashed line at every adjustable shelf, across its cabinet; it breaks around a size label."""
+def _shelf_boxes(boxes) -> list:
+    return [b for b in boxes if b.name.split(" / ")[-1].startswith(("Shelf", "Open shelf"))]
+
+
+def shelf_lines(svg: Svg, boxes, X, Z, double: bool = False, note: bool = False) -> None:
+    """Dashed line at every adjustable shelf, across its cabinet; it breaks around a size label.
+    `double`: two parallel dashed lines at the bottom and top of the 3/4" shelf (Brook, Dec 9 2026).
+    `note`: a small "(n) shelf W in" note under the lowest shelf of each width (n = shelves of that
+    width in the cabinet)."""
     shelves = _shelves(boxes, X, Z)
     zones = []
     for b in boxes:
@@ -617,7 +624,8 @@ def shelf_lines(svg: Svg, boxes, X, Z) -> None:
             cy = _label_cy(b, X, Z, shelves)
             half = min(fw / 2, 0.95)
             zones.append((cx - half, cx + half, cy - 0.13, cy + 0.5))
-    for y, x0, x1 in shelves:
+
+    def draw(y, x0, x1):
         segs = [(x0, x1)]
         for zx0, zx1, zy0, zy1 in zones:
             if not (zy0 < y < zy1):
@@ -635,6 +643,30 @@ def shelf_lines(svg: Svg, boxes, X, Z) -> None:
         for a, c in segs:
             if c - a > 0.05:
                 svg.line(a, y, c, y, stroke="#56606b", sw=0.008, dash="0.1,0.06")
+
+    if not double:
+        for y, x0, x1 in shelves:
+            draw(y, x0, x1)
+        return
+    groups: dict = {}
+    for b in _shelf_boxes(boxes):
+        x0, x1 = X(b.pos[0]), X(b.pos[0] + b.size[0])
+        zb, zt = b.pos[2], b.pos[2] + b.size[2]
+        draw(Z(zb), x0, x1)
+        draw(Z(zt), x0, x1)
+        key = (round(b.size[0], 3), round(x0, 2))
+        g = groups.setdefault(key, {"n": 0, "low": -1e9, "x0": x0, "x1": x1, "w": b.size[0]})
+        g["n"] += 1
+        g["low"] = max(g["low"], Z(zb))          # paper y grows downward: the lowest shelf
+    if note:
+        for g in groups.values():
+            cx = (g["x0"] + g["x1"]) / 2
+            txt = f"({g['n']}) shelf {g['w']:.2f} in"
+            ty = g["low"] + 0.2
+            tw = len(txt) * typ.MIN_TEXT * 0.56
+            svg.rect(cx - tw / 2 - 0.04, ty - typ.MIN_TEXT * 0.95, tw + 0.08, typ.MIN_TEXT * 1.25,
+                     fill="#ffffff", stroke="none", sw=0)
+            svg.text(cx, ty, txt, size=typ.MIN_TEXT, anchor="middle", fill=INK)
 
 
 def loose_cabs(job: Job) -> set[str]:
@@ -1207,21 +1239,59 @@ def _edge(b, stroke: str) -> str:
     return "none" if getattr(b, "shape", "") == "slice" else stroke
 
 
-def _ortho(svg: Svg, boxes, view: str, X, Y) -> None:
-    """Front, side (from the right) or top view of boxes, painted far to near."""
+def _ortho(svg: Svg, boxes, view: str, X, Y, one_piece_side: bool = False) -> None:
+    """Front, side (from the right) or top view of boxes, painted far to near.
+
+    `one_piece_side`: in the side view a base side panel is drawn as ONE outline with the toe-kick
+    notch cut out of the lower front corner (Brook, Dec 9 2026), not as an upper piece plus a heel."""
     if view == "front":
         key, uv = (lambda b: -b.pos[1]), (lambda b: (b.pos[0], b.pos[2], b.size[0], b.size[2]))
     elif view == "side":
         key, uv = (lambda b: b.pos[0] + b.size[0]), (lambda b: (b.pos[1], b.pos[2], b.size[1], b.size[2]))
     else:
         key, uv = (lambda b: b.pos[2] + b.size[2]), (lambda b: (b.pos[0], b.pos[1], b.size[0], b.size[1]))
+    pairs = _side_pairs(boxes) if one_piece_side and view == "side" else {}
+    drawn = set()
     for b in sorted(boxes, key=key):
+        if id(b) in drawn:
+            continue
+        if id(b) in pairs:
+            upper, heel = pairs[id(b)]
+            _notched_side(svg, upper, heel, X, Y)
+            drawn.update((id(upper), id(heel)))
+            continue
         u, v, du, dv = uv(b)
         x0, x1 = sorted((X(u), X(u + du)))
         y0, y1 = sorted((Y(v), Y(v + dv)))
         pull = "pull" in b.material
         svg.rect(x0, y0, x1 - x0, y1 - y0, fill=PULL if pull else _color(b),
                  stroke="none" if pull else _edge(b, "#56606b"), sw=0 if pull else 0.006)
+
+
+def _side_pairs(boxes) -> dict:
+    """id(box) -> (upper piece, heel) for every side panel that has a toe-kick heel (both pieces map
+    to the same pair), so the side view can draw them as one notched outline."""
+    out = {}
+    for heel in boxes:
+        nm = heel.name.split(" / ")[-1]
+        if not nm.endswith(" heel") or not nm.startswith("Gable"):
+            continue
+        upper = next((b for b in boxes if b.name == heel.name[: -len(" heel")]), None)
+        if upper is not None:
+            out[id(heel)] = out[id(upper)] = (upper, heel)
+    return out
+
+
+def _notched_side(svg: Svg, upper, heel, X, Y) -> None:
+    y_front = upper.pos[1]                       # case front plane
+    y_back = max(upper.pos[1] + upper.size[1], heel.pos[1] + heel.size[1])
+    y_notch = heel.pos[1]                        # toe-board front plane
+    z_top = upper.pos[2] + upper.size[2]
+    z_notch = upper.pos[2]                       # top of the toe kick
+    z_floor = heel.pos[2]
+    pts = [(y_front, z_top), (y_back, z_top), (y_back, z_floor), (y_notch, z_floor),
+           (y_notch, z_notch), (y_front, z_notch)]
+    svg.poly([(X(y), Y(z)) for y, z in pts], fill=_color(upper), stroke="#56606b", sw=0.006)
 
 
 def _swing_marks(svg: Svg, boxes, X, Z) -> None:
@@ -1333,7 +1403,7 @@ def detail_page(job: Job, style: str, cabs: list, date: str, page: str) -> Svg:
     _swing_marks(svg, boxes, X, Z)
     shelved = boxes + [b for b in scene_of(lone.cabs, lone.settings)[0]
                        if b.name.split(" / ")[-1] == "Shelf"]
-    shelf_lines(svg, shelved, X, Z)
+    shelf_lines(svg, shelved, X, Z, double=True, note=True)
     front_labels(svg, shelved, X, Z, loose_cabs(job))
     marks = ([{"side": "left", "x": 0.0, "z": H / 2, "text": lt}] if left_fe else []) + \
             ([{"side": "right", "x": W, "z": H / 2, "text": rt}] if right_fe else [])
@@ -1355,10 +1425,12 @@ def detail_page(job: Job, style: str, cabs: list, date: str, page: str) -> Svg:
     sx0 = ux + front_col + 0.55
     _heading(svg, ux + front_col + 0.2, uy + 0.18 + 0.0, "SIDE", words)
     SY = lambda y: sx0 + (y + 0.75) * s
-    _ortho(svg, boxes, "side", SY, Z)
+    _ortho(svg, boxes, "side", SY, Z, one_piece_side=True)
     _hdim(svg, SY(-0.75), SY(p.depth), Z(0) + 0.35, f"D = {fmt_in(D)}", size=0.13, ext_to=Z(0) + 0.03)
     if p.has_toe_kick and p.toe_kick_recess > 0:
-        _hdim(svg, SY(-p.toe_kick_recess), SY(0), Z(0) + 0.62,
+        # the recess runs from the case front plane (y = 0) back to the toe-board front plane
+        # (y = recess): extension lines drop from those two planes, not from the door face
+        _hdim(svg, SY(0), SY(p.toe_kick_recess), Z(0) + 0.62,
               f"kick {fmt_in(p.toe_kick_recess)}", size=typ.MIN_TEXT, ext_to=Z(0) + 0.03)
     _vdim(svg, SY(p.depth) + 0.35, Z(0), Z(H), fmt_in(H), size=0.12, ext_to=SY(p.depth) + 0.03)
 
