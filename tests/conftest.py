@@ -10,5 +10,11 @@ def _private_jobs_dir(tmp_path, monkeypatch):
 
 @pytest.fixture
 def cabinet_pages(monkeypatch):
-    """Per-cabinet pages are off by default; tests of those pages turn them on."""
+    """Per-cabinet pages are on by default (kept so older tests keep naming the fixture)."""
     monkeypatch.setenv("CABCAD_CABINET_PAGES", "1")
+
+
+@pytest.fixture
+def no_cabinet_pages(monkeypatch):
+    """Leave the per-cabinet pages out."""
+    monkeypatch.setenv("CABCAD_CABINET_PAGES", "0")

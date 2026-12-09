@@ -33,7 +33,7 @@ Upper 3,upper1,24,upper,36,,,wall,open,left,2
 Upper 4,upper,36,upper,18,,72,wall,wall,,
 Base 1,1d1d,24,base,34.5,,,open,wall,right,
 Base 2,sink,36,base,34.5,,,wall,wall,,
-Base 3,1d1d,24,base,34.5,,,wall,open,right,
+Base 3,1d1d,24,base,34.5,,,wall,open,left,
 """
 
 
@@ -123,7 +123,7 @@ def test_cut_diagrams_match_the_sheet_counts(job, pages):
     total = sum(n for _k, n in counts)
     nest = [p for p in pages if "Cut diagram" in p.to_string()]
     assert len(nest) == -(-total // 3)                      # three sheets to a page
-    assert len(pages) == 2 + len(nest)                      # overview, details, cut pages: no per-cabinet pages
+    assert len(pages) == 2 + len(style_groups(job)) + len(nest)   # overview, details, cabinet pages, cut pages
     page2 = pages[1].to_string()
     for key, n in counts:
         assert key.replace('"', "&quot;") in page2
@@ -195,17 +195,36 @@ def test_u4_case_height_is_dimensioned_on_page_one(pages):
     assert '>18&quot;</text>' in t and "rotate(-90" in t
 
 
-def test_per_cabinet_pages_are_off_by_default_and_come_back_with_the_option(job, pages, monkeypatch, tmp_path):
-    assert len(style_groups(job)) >= 4 and not any("WHAT IT IS" in p.to_string() for p in pages)
-    names = [p.to_string() for p in pages]
-    assert sum("Cut diagrams" in t for t in names) == len(pages) - 2
-    monkeypatch.setenv("CABCAD_CABINET_PAGES", "1")
-    more = render_pages(job, date="December 6, 2026")
-    assert len(more) == len(pages) + len(style_groups(job))
+def _is_cut(page):
+    return "Cut diagrams" in page.to_string()
+
+
+def test_per_cabinet_pages_are_on_by_default_between_details_and_the_cut_pages(job, pages, monkeypatch, tmp_path):
+    groups = style_groups(job)
+    assert len(groups) == 7                                   # B1 and B3 differ by handle side, so each has a page
+    texts = [p.to_string() for p in pages]
+    n_cut = sum(_is_cut(p) for p in pages)
+    assert len(pages) == 2 + len(groups) + n_cut
+    assert not any(_is_cut(p) for p in pages[2:2 + len(groups)])
+    assert all(_is_cut(p) for p in pages[2 + len(groups):])
+    monkeypatch.setenv("CABCAD_CABINET_PAGES", "0")
+    fewer = render_pages(job, date="December 6, 2026")
+    assert len(fewer) == len(pages) - len(groups)
     monkeypatch.delenv("CABCAD_CABINET_PAGES")
     p = tmp_path / "opt.csv"
-    p.write_text("# cabinet_pages=1\n" + CSV, encoding="utf-8")
-    assert len(render_pages(load_job(p), date="December 6, 2026")) == len(more)
+    p.write_text("# cabinet_pages=0\n" + CSV, encoding="utf-8")
+    assert len(render_pages(load_job(p), date="December 6, 2026")) == len(fewer)
+
+
+def test_per_cabinet_pages_show_the_framed_toe_board_shelves_and_handles(job, pages):
+    groups = style_groups(job)
+    cab_pages = {tuple(job.codes[c.name] for c in cabs): pages[2 + i].to_string() for i, (_s, cabs) in enumerate(groups)}
+    b1 = cab_pages[("B1",)]
+    b3 = cab_pages[("B3",)]
+    by_code = {job.codes[c.name]: c for c in job.cabs}
+    assert by_code["B1"].params.handle_side == "right" and by_code["B3"].params.handle_side == "left"
+    assert 'stroke-dasharray="0.05,0.035"' in b1 and 'stroke-dasharray="0.05,0.035"' in b3   # the swing V
+    assert ">kick 3" in b1                       # the 3\" toe-kick recess, framed board behind it
 
 
 def test_framed_toe_kick_is_in_the_cut_list_and_3d_and_the_loose_strip_is_not_nested(job):

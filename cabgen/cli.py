@@ -219,8 +219,8 @@ def cmd_client(args: argparse.Namespace) -> int:
     from .client_sheet import load_job, write_client_sheet
     from .kitchen import KitchenError
 
-    if getattr(args, "cabinet_pages", False):
-        os.environ["CABCAD_CABINET_PAGES"] = "1"
+    if getattr(args, "cabinet_pages", None) is not None:
+        os.environ["CABCAD_CABINET_PAGES"] = "1" if args.cabinet_pages else "0"
     sheet = Path(args.sheet)
     try:
         job = load_job(sheet, args.name)
@@ -275,8 +275,8 @@ def cmd_issue(args: argparse.Namespace) -> int:
     """Issue a saved job's drawings at the right version (vN in the title block and file name).
 
     A real change makes v(N+1) and moves the old files to `Older Versions`; no change keeps vN."""
-    if getattr(args, "cabinet_pages", False):
-        os.environ["CABCAD_CABINET_PAGES"] = "1"
+    if getattr(args, "cabinet_pages", None) is not None:
+        os.environ["CABCAD_CABINET_PAGES"] = "1" if args.cabinet_pages else "0"
     import datetime as _dt
     from . import jobstore as js, versions
     from .client_sheet import load_job, write_client_sheet, write_counter_sheet
@@ -556,8 +556,9 @@ def build_parser() -> argparse.ArgumentParser:
     iss.add_argument("--sheet", help="the kitchen CSV (default: the job's saved source CSV)")
     iss.add_argument("--only", help="comma list: carpenter, counter, packing, shelf, ss")
     iss.add_argument("--first-version", type=int, default=1, help="the version a never-issued drawing starts at")
-    iss.add_argument("--cabinet-pages", action="store_true",
-                     help="add the one-page-per-cabinet drawings to the Carpenter 2D (off by default)")
+    iss.add_argument("--cabinet-pages", action=argparse.BooleanOptionalAction, default=None,
+                     help="one page per distinct cabinet in the Carpenter 2D: on by default, "
+                          "--no-cabinet-pages leaves them out")
     iss.set_defaults(func=cmd_issue)
 
     s = sub.add_parser("styles", help="list cabinet styles")
@@ -590,8 +591,9 @@ def build_parser() -> argparse.ArgumentParser:
     cs.add_argument("--out", default="out/client-sheet")
     cs.add_argument("--name", default=None, help="job name on the page (default: file name)")
     cs.add_argument("--stem", default=None, help="output file name stem")
-    cs.add_argument("--cabinet-pages", action="store_true",
-                    help="add the one-page-per-cabinet drawings (off by default)")
+    cs.add_argument("--cabinet-pages", action=argparse.BooleanOptionalAction, default=None,
+                     help="one page per distinct cabinet in the Carpenter 2D: on by default, "
+                          "--no-cabinet-pages leaves them out")
     cs.set_defaults(func=cmd_client)
 
     ct = sub.add_parser("counter", help="one-page Countertop 2D drawing (laminate or solid surface)")

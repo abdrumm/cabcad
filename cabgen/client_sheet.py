@@ -1331,7 +1331,10 @@ def detail_page(job: Job, style: str, cabs: list, date: str, page: str) -> Svg:
     Z = lambda z: fy + (H - z) * s
     _ortho(svg, boxes, "front", X, Z)
     _swing_marks(svg, boxes, X, Z)
-    front_labels(svg, boxes, X, Z, loose_cabs(job))
+    shelved = boxes + [b for b in scene_of(lone.cabs, lone.settings)[0]
+                       if b.name.split(" / ")[-1] == "Shelf"]
+    shelf_lines(svg, shelved, X, Z)
+    front_labels(svg, shelved, X, Z, loose_cabs(job))
     marks = ([{"side": "left", "x": 0.0, "z": H / 2, "text": lt}] if left_fe else []) + \
             ([{"side": "right", "x": W, "z": H / 2, "text": rt}] if right_fe else [])
     draw_fe(svg, marks, X, Z, dx=0.5)
@@ -1565,11 +1568,12 @@ def render_pages(job: Job, date: str | None = None) -> list[Svg]:
 
 
 def cabinet_pages_on(job: Job) -> bool:
-    """One page per distinct cabinet (front, side, top, 3D) is OFF by default. Turn it on with
-    `# cabinet_pages=1` in the job CSV, or CABCAD_CABINET_PAGES=1 in the environment."""
+    """One page per distinct cabinet (front, side, top, 3D) is ON by default (Brook, Dec 9 2026),
+    after the details page and before the cut diagrams. Turn it off with `# cabinet_pages=0` in the
+    job CSV, `--no-cabinet-pages` on the command line, or CABCAD_CABINET_PAGES=0 in the environment."""
     import os
     from .kitchen import truthy
-    return truthy((job.settings or {}).get("cabinet_pages"), truthy(os.environ.get("CABCAD_CABINET_PAGES")))
+    return truthy((job.settings or {}).get("cabinet_pages"), truthy(os.environ.get("CABCAD_CABINET_PAGES"), True))
 
 
 def _render_pages(job: Job, date: str | None = None) -> list[Svg]:

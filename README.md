@@ -145,7 +145,8 @@ Options: `--kerf`, `--sheet-w`, `--sheet-l`. Tests: `tests/test_nest_project.py`
    dashed lines; every height is dimensioned, including a raised or shorter upper (U4 over a fridge).
 2. **Page 2**: plan, 3D, cabinet schedule, hardware, notes, sheet counts.
 3. The countertop page (if the job has a top).
-4. **Cut diagrams**, three 4 x 8 sheets to a page, with the edge banding totals.
+4. **One page per distinct cabinet** (front, side, top, 3D), starting at page 3 when there is no top.
+5. **Cut diagrams**, three 4 x 8 sheets to a page, with the edge banding totals.
 
 Every base is built with the framed 4" toe kick board (glued and screwed between the sides,
 recessed, so the space under the case is closed). It is in the cut list, the drawings, the 3D
@@ -156,14 +157,16 @@ Shelf rule (defaults): one shelf in a base with a door over the drawer or a sing
 in a sink base; an upper gets its shelves from the `shelves` column, and an upper raised over
 a refrigerator (z above `upper_bottom`) gets none unless the column says so.
 
-**Per-cabinet pages (one page per distinct cabinet: front, side, top, 3D) are OFF by default.**
-Turn them on any one of three ways:
+**Per-cabinet pages (one page per distinct cabinet: front, side, top, 3D) are ON by default**
+(Brook, Dec 9 2026). They come after the details page (page 3 when the job has no countertop)
+and before the cut diagrams. Leave them out any one of three ways:
 
-- in the job CSV: `# cabinet_pages=1`
-- on the command line: `python3 -m cabgen.cli issue <job> --cabinet-pages` (or `client ... --cabinet-pages`)
-- in the environment: `CABCAD_CABINET_PAGES=1`
+- in the job CSV: `# cabinet_pages=0`
+- on the command line: `python3 -m cabgen.cli issue <job> --no-cabinet-pages` (or `client ... --no-cabinet-pages`)
+- in the environment: `CABCAD_CABINET_PAGES=0`
 
-They then follow the countertop page and the cut diagrams come last. The form button is
+A setting in the job CSV wins over the command line and the environment.
+ The form button is
 **Carpenter 2D**. The old address `POST /client-sheet` still returns that PDF.
 `python3 -m cabgen.cli counter <sheet.csv> --out out/counter-2d` writes the countertop page
 alone (`counter-2d.pdf`). The form button is **Countertop 2D** (`POST /counter-2d`). That page
