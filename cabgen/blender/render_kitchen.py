@@ -1,4 +1,4 @@
-"""Procedural kitchen still for CabCAD. Script version 9.
+"""Procedural kitchen still for CabCAD. Script version 10.
 
 There is no .blend file. Blender builds the room from the job's real boxes
 (inches: x to the right, y toward the wall, z up), including the countertop
@@ -15,7 +15,7 @@ from __future__ import annotations
 import json
 import sys
 
-SCRIPT_VERSION = 9
+SCRIPT_VERSION = 10
 INCH = 0.0254
 SAMPLES = 80
 WIDTH = 1920   # already HD; bump only if a render comes in smaller than this
@@ -401,16 +401,340 @@ def _track(obj, target):
     con.up_axis = "UP_Y"
 
 
-def main():
+
+
+# ---------------------------------------------------------------------------
+# v2 "after" look: clean architectural millwork photograph. Test copy only.
+# ---------------------------------------------------------------------------
+TEX_DIR = "/home/abdrumm/Work/cabcad/assets/finishes/textures"
+
+
+def _srgb(hexstr):
+    out = []
+    for i in (1, 3, 5):
+        c = int(hexstr[i:i + 2], 16) / 255.0
+        out.append(c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4)
+    return tuple(out)
+
+
+LIGHT_SAT = float(__import__("os").environ.get("V2_LIGHT_SAT", "0.25"))
+
+
+def kelvin(k):
+    c = _kelvin_raw(k)
+    lum = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+    return tuple(lum + (v - lum) * LIGHT_SAT for v in c)
+
+
+def _kelvin_raw(k):
+    t = k / 100.0
+    import math
+    if t <= 66:
+        r = 255.0
+        g = 99.4708025861 * math.log(t) - 161.1195681661
+    else:
+        r = 329.698727446 * ((t - 60) ** -0.1332047592)
+        g = 288.1221695283 * ((t - 60) ** -0.0755148492)
+    if t >= 66:
+        b = 255.0
+    elif t <= 19:
+        b = 0.0
+    else:
+        b = 138.5177312231 * math.log(t - 10) - 305.0447927307
+    return tuple(_srgb("#%02x%02x%02x" % tuple(int(max(0, min(255, v))) for v in (r, g, b))))
+
+
+def role_of(box):
+    name = (box.get("name") or "").lower()
+    mat = (box.get("material") or "").lower()
+    if "pull" in mat or "hinge" in mat or "pull" in name or "hinge" in name:
+        return "metal"
+    if "countertop" in name:
+        return "counter"
+    if "laminate" in mat or "filler" in mat:
+        return "front"
+    return "case"
+
+
+def _nodes(mat):
+    mat.use_nodes = True
+    nt = mat.node_tree
+    bsdf = nt.nodes.get("Principled BSDF")
+    return nt, nt.nodes, nt.links, bsdf
+
+
+def _obj_coords(nodes, links, scale):
+    co = nodes.new("ShaderNodeTexCoord")
+    mp = nodes.new("ShaderNodeMapping")
+    mp.inputs["Scale"].default_value = scale
+    links.new(co.outputs["Object"], mp.inputs["Vector"])
+    return mp.outputs["Vector"]
+
+
+def mat_laminate(name, hexcol, rough, micro=0.035, coat=0.04):
     import bpy
+    mat = bpy.data.materials.new(name)
+    nt, nodes, links, bsdf = _nodes(mat)
+    base = _srgb(hexcol)
+    _set_input(bsdf, ("Base Color",), (*base, 1.0))
+    _set_input(bsdf, ("Roughness",), rough)
+    _set_input(bsdf, ("Specular IOR Level", "Specular"), 0.5)
+    _set_input(bsdf, ("Coat Weight", "Clearcoat"), coat)
+    _set_input(bsdf, ("Coat Roughness", "Clearcoat Roughness"), 0.12)
+    vec = _obj_coords(nodes, links, (1.0, 1.0, 1.0))
+    fine = nodes.new("ShaderNodeTexNoise")
+    fine.inputs["Scale"].default_value = 1400.0
+    fine.inputs["Detail"].default_value = 3.0
+    links.new(vec, fine.inputs["Vector"])
+    broad = nodes.new("ShaderNodeTexNoise")
+    broad.inputs["Scale"].default_value = 6.0
+    broad.inputs["Detail"].default_value = 2.0
+    links.new(vec, broad.inputs["Vector"])
+    bump = nodes.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = micro
+    bump.inputs["Distance"].default_value = 0.0004
+    links.new(fine.outputs["Fac"], bump.inputs["Height"])
+    links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+    ramp = nodes.new("ShaderNodeMapRange")
+    ramp.inputs["From Min"].default_value = 0.3
+    ramp.inputs["From Max"].default_value = 0.7
+    ramp.inputs["To Min"].default_value = rough - 0.04
+    ramp.inputs["To Max"].default_value = rough + 0.04
+    links.new(broad.outputs["Fac"], ramp.inputs["Value"])
+    links.new(ramp.outputs["Result"], bsdf.inputs["Roughness"])
+    return mat
+
+
+def mat_metal(name):
+    import bpy
+    mat = bpy.data.materials.new(name)
+    nt, nodes, links, bsdf = _nodes(mat)
+    _set_input(bsdf, ("Base Color",), (*_srgb("#c9cbcc"), 1.0))
+    _set_input(bsdf, ("Metallic", "Metalness"), 0.95)
+    _set_input(bsdf, ("Roughness",), 0.25)
+    _set_input(bsdf, ("Anisotropic",), 0.35)
+    vec = _obj_coords(nodes, links, (60.0, 60.0, 900.0))
+    n = nodes.new("ShaderNodeTexNoise")
+    n.inputs["Scale"].default_value = 40.0
+    n.inputs["Detail"].default_value = 2.0
+    links.new(vec, n.inputs["Vector"])
+    bump = nodes.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = 0.03
+    bump.inputs["Distance"].default_value = 0.0002
+    links.new(n.outputs["Fac"], bump.inputs["Height"])
+    links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+    return mat
+
+
+def mat_counter(name, texture="maple.jpg", tile_in=48.0):
+    """Warm tan laminate counter and splash: maple texture, tinted to the baseline tan family."""
+    import bpy, os
+    mat = bpy.data.materials.new(name)
+    nt, nodes, links, bsdf = _nodes(mat)
+    _set_input(bsdf, ("Roughness",), 0.32)
+    _set_input(bsdf, ("Specular IOR Level", "Specular"), 0.5)
+    _set_input(bsdf, ("Coat Weight", "Clearcoat"), 0.2)
+    _set_input(bsdf, ("Coat Roughness", "Clearcoat Roughness"), 0.1)
+    tex = nodes.new("ShaderNodeTexImage")
+    tex.image = bpy.data.images.load(os.path.join(TEX_DIR, texture))
+    tex.projection = "BOX"
+    tex.projection_blend = 0.25
+    s = 1.0 / (tile_in * INCH)
+    links.new(_obj_coords(nodes, links, (s, s, s)), tex.inputs["Vector"])
+    mix = nodes.new("ShaderNodeMix")
+    mix.data_type = "RGBA"
+    mix.blend_type = "MULTIPLY"
+    mix.inputs["Factor"].default_value = float(os.environ.get("V2_COUNTER_WARM", "0.7"))
+    links.new(tex.outputs["Color"], mix.inputs[6])
+    mix.inputs[7].default_value = (*_srgb(os.environ.get("V2_COUNTER_TINT", "#b98a58")), 1.0)
+    hs = nodes.new("ShaderNodeHueSaturation")
+    hs.inputs["Value"].default_value = float(os.environ.get("V2_COUNTER_VALUE", "0.62"))
+    hs.inputs["Saturation"].default_value = 1.2
+    links.new(mix.outputs[2], hs.inputs["Color"])
+    links.new(hs.outputs["Color"], bsdf.inputs["Base Color"])
+    bump = nodes.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = 0.05
+    bump.inputs["Distance"].default_value = 0.0005
+    links.new(tex.outputs["Color"], bump.inputs["Height"])
+    links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+    return mat
+
+
+def mat_wall(name):
+    import bpy
+    mat = bpy.data.materials.new(name)
+    nt, nodes, links, bsdf = _nodes(mat)
+    _set_input(bsdf, ("Base Color",), (*_srgb("#ebe8e3"), 1.0))
+    _set_input(bsdf, ("Roughness",), 0.78)
+    _set_input(bsdf, ("Specular IOR Level", "Specular"), 0.35)
+    vec = _obj_coords(nodes, links, (1, 1, 1))
+    n = nodes.new("ShaderNodeTexNoise")
+    n.inputs["Scale"].default_value = 120.0
+    n.inputs["Detail"].default_value = 4.0
+    links.new(vec, n.inputs["Vector"])
+    bump = nodes.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = 0.02
+    bump.inputs["Distance"].default_value = 0.002
+    links.new(n.outputs["Fac"], bump.inputs["Height"])
+    links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+    return mat
+
+
+def mat_floor(name, texture="maple.jpg"):
+    import bpy, os
+    mat = bpy.data.materials.new(name)
+    nt, nodes, links, bsdf = _nodes(mat)
+    _set_input(bsdf, ("Specular IOR Level", "Specular"), 0.5)
+    _set_input(bsdf, ("Coat Weight", "Clearcoat"), 0.15)
+    _set_input(bsdf, ("Coat Roughness", "Clearcoat Roughness"), 0.15)
+    co = nodes.new("ShaderNodeTexCoord")
+    plank_w, plank_l = 5.0 * INCH, 48.0 * INCH
+    # planks run along Y (front to back): row index from X, stagger along Y
+    sep = nodes.new("ShaderNodeSeparateXYZ")
+    links.new(co.outputs["Object"], sep.inputs["Vector"])
+    rowf = nodes.new("ShaderNodeMath"); rowf.operation = "DIVIDE"
+    rowf.inputs[1].default_value = plank_w
+    links.new(sep.outputs["Y"], rowf.inputs[0])
+    row = nodes.new("ShaderNodeMath"); row.operation = "FLOOR"
+    links.new(rowf.outputs[0], row.inputs[0])
+    stag = nodes.new("ShaderNodeMath"); stag.operation = "MULTIPLY"
+    stag.inputs[1].default_value = 0.37
+    links.new(row.outputs[0], stag.inputs[0])
+    ys = nodes.new("ShaderNodeMath"); ys.operation = "DIVIDE"
+    ys.inputs[1].default_value = plank_l
+    links.new(sep.outputs["X"], ys.inputs[0])
+    ya = nodes.new("ShaderNodeMath"); ya.operation = "ADD"
+    links.new(ys.outputs[0], ya.inputs[0]); links.new(stag.outputs[0], ya.inputs[1])
+    col = nodes.new("ShaderNodeMath"); col.operation = "FLOOR"
+    links.new(ya.outputs[0], col.inputs[0])
+    comb = nodes.new("ShaderNodeCombineXYZ")
+    links.new(row.outputs[0], comb.inputs["X"]); links.new(col.outputs[0], comb.inputs["Y"])
+    wn = nodes.new("ShaderNodeTexWhiteNoise"); wn.noise_dimensions = "2D"
+    links.new(comb.outputs["Vector"], wn.inputs["Vector"])
+    # texture coords: rotate so grain runs along the plank (Y)
+    mp = nodes.new("ShaderNodeMapping")
+    mp.inputs["Rotation"].default_value = (0.0, 0.0, 0.0)
+    s = 1.0 / (24.0 * INCH)
+    mp.inputs["Scale"].default_value = (s, s, s)
+    links.new(co.outputs["Object"], mp.inputs["Vector"])
+    off = nodes.new("ShaderNodeVectorMath"); off.operation = "ADD"
+    links.new(mp.outputs["Vector"], off.inputs[0])
+    rnd = nodes.new("ShaderNodeCombineXYZ")
+    links.new(wn.outputs["Value"], rnd.inputs["X"])
+    wv = nodes.new("ShaderNodeMath"); wv.operation = "MULTIPLY"
+    wv.inputs[1].default_value = 0.61
+    links.new(wn.outputs["Value"], wv.inputs[0])
+    fr = nodes.new("ShaderNodeMath"); fr.operation = "FRACT"
+    links.new(wv.outputs[0], fr.inputs[0])
+    links.new(fr.outputs[0], rnd.inputs["Y"])
+    links.new(rnd.outputs["Vector"], off.inputs[1])
+    tex = nodes.new("ShaderNodeTexImage")
+    tex.image = bpy.data.images.load(os.path.join(TEX_DIR, texture))
+    links.new(off.outputs["Vector"], tex.inputs["Vector"])
+    # tone variation per plank
+    hsv = nodes.new("ShaderNodeHueSaturation")
+    links.new(tex.outputs["Color"], hsv.inputs["Color"])
+    val = nodes.new("ShaderNodeMapRange")
+    val.inputs["To Min"].default_value = 0.95
+    val.inputs["To Max"].default_value = 1.05
+    links.new(wn.outputs["Value"], val.inputs["Value"])
+    links.new(val.outputs["Result"], hsv.inputs["Value"])
+    light = nodes.new("ShaderNodeMix"); light.data_type = "RGBA"; light.blend_type = "MIX"
+    light.inputs["Factor"].default_value = 0.55
+    links.new(hsv.outputs["Color"], light.inputs[6])
+    light.inputs[7].default_value = (*_srgb("#e8d3b4"), 1.0)
+    # seams: distance to nearest plank edge
+    def seam(frac_src):
+        f = nodes.new("ShaderNodeMath"); f.operation = "FRACT"
+        links.new(frac_src, f.inputs[0])
+        a = nodes.new("ShaderNodeMath"); a.operation = "SUBTRACT"; a.inputs[0].default_value = 1.0
+        links.new(f.outputs[0], a.inputs[1])
+        m = nodes.new("ShaderNodeMath"); m.operation = "MINIMUM"
+        links.new(f.outputs[0], m.inputs[0]); links.new(a.outputs[0], m.inputs[1])
+        return m.outputs[0]
+    sx = seam(rowf.outputs[0]); sy = seam(ya.outputs[0])
+    mn = nodes.new("ShaderNodeMath"); mn.operation = "MINIMUM"
+    links.new(sx, mn.inputs[0]); links.new(sy, mn.inputs[1])
+    seammask = nodes.new("ShaderNodeMapRange")
+    seammask.inputs["From Min"].default_value = 0.0025
+    seammask.inputs["From Max"].default_value = 0.007
+    seammask.inputs["To Min"].default_value = 0.0
+    seammask.inputs["To Max"].default_value = 1.0
+    links.new(mn.outputs[0], seammask.inputs["Value"])
+    dark = nodes.new("ShaderNodeMix"); dark.data_type = "RGBA"; dark.blend_type = "MULTIPLY"
+    inv = nodes.new("ShaderNodeMath"); inv.operation = "SUBTRACT"; inv.inputs[0].default_value = 1.0
+    links.new(seammask.outputs["Result"], inv.inputs[1])
+    links.new(inv.outputs[0], dark.inputs["Factor"])
+    links.new(light.outputs[2], dark.inputs[6])
+    dark.inputs[7].default_value = (0.55, 0.48, 0.40, 1.0)
+    links.new(dark.outputs[2], bsdf.inputs["Base Color"])
+    rough = nodes.new("ShaderNodeMapRange")
+    rough.inputs["To Min"].default_value = 0.34
+    rough.inputs["To Max"].default_value = 0.44
+    links.new(wn.outputs["Value"], rough.inputs["Value"])
+    links.new(rough.outputs["Result"], bsdf.inputs["Roughness"])
+    bump = nodes.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = 0.15
+    bump.inputs["Distance"].default_value = 0.0006
+    links.new(seammask.outputs["Result"], bump.inputs["Height"])
+    links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+    return mat
+
+
+def add_bevel(ob, width_m, segments=3):
+    import bpy
+    bpy.context.view_layer.objects.active = ob
+    for o in bpy.context.view_layer.objects:
+        o.select_set(False)
+    ob.select_set(True)
+    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+    bev = ob.modifiers.new("Bevel", "BEVEL")
+    bev.width = width_m
+    bev.segments = segments
+    bev.limit_method = "ANGLE"
+    bev.angle_limit = 0.52
+    if hasattr(bev, "harden_normals"):
+        bev.harden_normals = True
+    try:
+        ob.data.shade_smooth()
+    except Exception:
+        for p in ob.data.polygons:
+            p.use_smooth = True
+    try:
+        mod = ob.modifiers.new("WeightedNormal", "WEIGHTED_NORMAL")
+        mod.keep_sharp = True
+    except Exception:
+        pass
+
+
+def area_light(bpy, name, loc, target, size, size_y, energy, kelvin_k, shape="RECTANGLE"):
+    import mathutils
+    data = bpy.data.lights.new(name, "AREA")
+    data.shape = shape
+    data.size = size
+    data.size_y = size_y
+    data.energy = energy
+    c = kelvin(kelvin_k)
+    data.color = c
+    ob = bpy.data.objects.new(name, data)
+    bpy.context.scene.collection.objects.link(ob)
+    ob.location = loc
+    d = mathutils.Vector(target) - mathutils.Vector(loc)
+    ob.rotation_euler = d.to_track_quat("-Z", "Y").to_euler()
+    return ob
+
+
+def main():
+    import bpy, math, os
+    import mathutils
+    from mathutils.bvhtree import BVHTree
 
     job_path, out_path = _args()
     with open(job_path, encoding="utf-8") as fh:
         job = json.load(fh)
-    samples = int(job.get("samples") or SAMPLES)
-    width = int(job.get("width") or WIDTH)
-    height = int(job.get("height") or HEIGHT)
-    want_denoise = bool(job.get("denoise"))
+    samples = int(os.environ.get("V2_SAMPLES") or 24)
+    width = int(os.environ.get("V2_WIDTH") or job.get("width") or WIDTH)
+    height = int(os.environ.get("V2_HEIGHT") or job.get("height") or HEIGHT)
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
     try:
@@ -425,201 +749,215 @@ def main():
         prefs = bpy.context.preferences.addons["cycles"].preferences
         if hasattr(prefs, "compute_device_type"):
             prefs.compute_device_type = "NONE"
-    except Exception as exc:
-        print(f"cabcad-cycles cpu: {exc}", flush=True)
-    scene.cycles.samples = max(1, samples)
-    if hasattr(scene.cycles, "use_adaptive_sampling"):
-        scene.cycles.use_adaptive_sampling = True
-        if hasattr(scene.cycles, "adaptive_threshold"):
-            scene.cycles.adaptive_threshold = 0.02
-        if hasattr(scene.cycles, "adaptive_min_samples"):
-            scene.cycles.adaptive_min_samples = 16
+    except Exception:
+        pass
+    scene.cycles.samples = samples
+    scene.cycles.use_adaptive_sampling = True
+    scene.cycles.adaptive_threshold = float(os.environ.get("V2_NOISE", "0.025"))
+    scene.cycles.adaptive_min_samples = 16
+    for k, v in (("max_bounces", 8), ("diffuse_bounces", 4), ("glossy_bounces", 4),
+                 ("transmission_bounces", 4), ("transparent_max_bounces", 8)):
+        if hasattr(scene.cycles, k):
+            setattr(scene.cycles, k, v)
+    if hasattr(scene.cycles, "use_fast_gi"):
+        scene.cycles.use_fast_gi = False
     scene.cycles.use_denoising = False
-    denoise_log = _enable_cpu_denoise(scene, bpy, want_denoise)
-    print(f"cabcad-denoise {denoise_log}", flush=True)
-    for name, value in (("max_bounces", 6), ("diffuse_bounces", 3), ("glossy_bounces", 3)):
-        if hasattr(scene.cycles, name):
-            setattr(scene.cycles, name, value)
+    print("v2-denoise", _enable_cpu_denoise(scene, bpy, True), flush=True)
     scene.render.resolution_x = width
     scene.render.resolution_y = height
     scene.render.resolution_percentage = 100
     scene.render.image_settings.file_format = "PNG"
     scene.render.filepath = out_path
-    scene.render.film_transparent = False
     try:
-        transforms = {item.identifier for item in
-                      scene.view_settings.bl_rna.properties["view_transform"].enum_items}
-        if "AgX" in transforms:
+        transforms = {i.identifier for i in scene.view_settings.bl_rna.properties["view_transform"].enum_items}
+        try:
             scene.view_settings.view_transform = "AgX"
-        elif "Filmic" in transforms:
+        except Exception:
             scene.view_settings.view_transform = "Filmic"
-        looks = {item.identifier for item in
-                 scene.view_settings.bl_rna.properties["look"].enum_items}
-        for name in ("AgX - Medium High Contrast", "Medium High Contrast",
-                     "AgX - Medium Contrast", "Medium Contrast"):
-            if name in looks:
-                scene.view_settings.look = name
-                break
-        # One stop under version 6, which is half the light. The sun colour
-        # carries the warmth; this only turns the level down.
-        scene.view_settings.exposure = -1.60
-    except Exception:
-        pass
-    if hasattr(scene.cycles, "use_light_tree"):
-        scene.cycles.use_light_tree = True
+        looks = {i.identifier for i in scene.view_settings.bl_rna.properties["look"].enum_items}
+        want = os.environ.get("V2_LOOK", "AgX - Base Contrast")
+        try:
+            scene.view_settings.look = want
+        except Exception as exc:
+            print("v2-look", exc, flush=True)
+    except Exception as exc:
+        print("v2-colormanage", exc, flush=True)
+    scene.view_settings.exposure = float(os.environ.get("V2_EXPOSURE", "0.9"))
 
-    mats = {}
-
-    def material(key, rgba, rough, metal):
-        if key in mats:
-            return mats[key]
-        mat = bpy.data.materials.new(key)
-        mat.use_nodes = True
-        bsdf = mat.node_tree.nodes.get("Principled BSDF")
-        if bsdf:
-            _set_input(bsdf, ("Base Color", "Color"), (*rgba, 1.0))
-            _set_input(bsdf, ("Roughness",), rough)
-            _set_input(bsdf, ("Metallic", "Metalness"), metal)
-            spec = 0.4 if metal > 0.5 else 0.12
-            _set_input(bsdf, ("Specular IOR Level", "Specular"), spec)
-        mats[key] = mat
-        return mat
-
-    def cube_in(x, y, z, sx, sy, sz, mat):
-        if sx <= 1e-4 or sy <= 1e-4 or sz <= 1e-4:
-            return None
-        cx = (x + sx / 2.0) * INCH
-        cy = -(y + sy / 2.0) * INCH
-        cz = (z + sz / 2.0) * INCH
-        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(cx, cy, cz))
-        ob = bpy.context.active_object
-        ob.scale = (sx * INCH, sy * INCH, sz * INCH)
-        ob.data.materials.append(mat)
-        return ob
-
-    def cube_m(x0, y0, z0, x1, y1, z1, mat):
-        sx, sy, sz = abs(x1 - x0), abs(y1 - y0), abs(z1 - z0)
-        if sx < 1e-4 or sy < 1e-4 or sz < 1e-4:
-            return None
-        bpy.ops.mesh.primitive_cube_add(
-            size=1.0, location=((x0 + x1) / 2.0, (y0 + y1) / 2.0, (z0 + z1) / 2.0))
-        ob = bpy.context.active_object
-        ob.scale = (sx, sy, sz)
-        ob.data.materials.append(mat)
-        return ob
-
+    mats = {
+        "front": mat_laminate("front-laminate", "#f3f2ef", 0.35),
+        "case": mat_laminate("case-melamine", "#ecebe6", 0.42, micro=0.02, coat=0.0),
+        "metal": mat_metal("satin-nickel"),
+        "counter": mat_counter("counter-warm-tan-laminate"),
+    }
+    objs = []
     xs, ys, zs = [], [], []
+    uppers = []
     for box in job.get("boxes") or []:
         pos, size = box["pos"], box["size"]
-        rgb, rough, metal = _look(box.get("name") or "", box.get("material") or "",
-                                  box.get("color") or "")
-        key = f"{rgb[0]:.3f}-{rgb[1]:.3f}-{rgb[2]:.3f}-{rough:.2f}-{metal:.2f}"
-        ob = cube_in(pos[0], pos[1], pos[2], size[0], size[1], size[2],
-                     material(key, rgb, rough, metal))
-        if ob is None:
+        sx, sy, sz = (float(v) for v in size)
+        if min(sx, sy, sz) <= 1e-4:
             continue
-        xs += [ob.location.x - ob.scale.x / 2.0, ob.location.x + ob.scale.x / 2.0]
-        ys += [ob.location.y - ob.scale.y / 2.0, ob.location.y + ob.scale.y / 2.0]
-        zs += [ob.location.z - ob.scale.z / 2.0, ob.location.z + ob.scale.z / 2.0]
-    if not xs:
-        raise SystemExit("job has no boxes to render")
-
+        role = role_of(box)
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(
+            (pos[0] + sx / 2.0) * INCH, -(pos[1] + sy / 2.0) * INCH, (pos[2] + sz / 2.0) * INCH))
+        ob = bpy.context.active_object
+        ob.scale = (sx * INCH, sy * INCH, sz * INCH)
+        ob.name = (box.get("name") or "box")[:60]
+        ob.data.materials.append(mats[role])
+        bevel_in = {"front": 0.05, "counter": 0.06, "case": 0.03, "metal": 0.03}[role]
+        if role == "metal" and max(sx, sy, sz) < 1.2:
+            bevel_in = 0.02
+        add_bevel(ob, bevel_in * INCH, 2)
+        objs.append(ob)
+        x0, x1 = pos[0] * INCH, (pos[0] + sx) * INCH
+        y1, y0 = -pos[1] * INCH, -(pos[1] + sy) * INCH
+        z0, z1 = pos[2] * INCH, (pos[2] + sz) * INCH
+        xs += [x0, x1]; ys += [y0, y1]; zs += [z0, z1]
+        if "Upper" in (box.get("name") or "") and "bottom plate" in (box.get("name") or "").lower():
+            uppers.append((x0, x1, y0, y1, z0))
+        if "Upper" in (box.get("name") or "") and "microwave shelf" in (box.get("name") or "").lower() and not box.get("shape"):
+            uppers.append((x0, x1, y0, y1, z0))
     minx, maxx = min(xs), max(xs)
     miny, maxy = min(ys), max(ys)
     minz, maxz = min(zs), max(zs)
     span = max(maxx - minx, maxz - minz, 0.5)
-    floor = material("floor", FLOOR_COLOR, 0.72, 0.0)
-    wall = material("wall", WALL_COLOR, 0.92, 0.0)
-    side_wall = material("side-wall", SIDE_WALL_COLOR, 0.94, 0.0)
     pad = max(1.6, span * 0.9)
     wall_top = max(maxz + 1.4, 3.05)
     wall_y0, wall_y1 = back_wall_interval(miny)
     walls = job.get("walls") or "0"
     left_span, right_span = side_wall_spans(walls, minx, maxx)
-    # Frame the cabinets and a strip of side wall beside the end. The wall
-    # mesh itself is built after the camera, and runs past it.
+
+    # Camera (Brook, Dec 19): standing eye height of a 6 ft person (~67.5 in), camera level,
+    # verticals kept straight with lens shift. About 6 ft in front of the cabinet fronts, backed
+    # up only as far as needed to frame the full run. Slight skew toward the finished end:
+    # right end finished -> camera to the right; left end finished -> camera to the left;
+    # between two walls, or both ends finished -> slightly right.
+    lens = float(os.environ.get("V2_LENS", "35"))
+    eye = float(os.environ.get("V2_EYE", "67.5")) * INCH
+    stand = float(os.environ.get("V2_STAND", "72")) * INCH
+    skew = math.radians(float(os.environ.get("V2_SKEW", "10")))
+    wkey = normalize_walls(walls)
+    skew_side = -1.0 if wkey == "right" else 1.0     # "right" wall => left end finished
+    aspect = width / float(height)
     fit_minx = min(minx, left_span[0]) if left_span else minx
     fit_maxx = max(maxx, right_span[1]) if right_span else maxx
-    fit_maxy = maxy + (0.22 if (left_span or right_span) else 0.0)
-    cam_loc, target, _dist, _view = camera_for_run(
-        (fit_minx, miny, minz), (fit_maxx, fit_maxy, maxz), walls,
-        lens_mm=32.0, aspect=width / float(height), margin=FRAME_MARGIN)
-    side_y0, side_y1 = side_wall_forward(wall_y0, cam_loc[1])
-    cube_m(minx - pad, miny - 0.2, -0.02, maxx + pad, side_y1 + 0.4, 0.0, floor)
-    cube_m(minx - pad, wall_y0, 0.0, maxx + pad, wall_y1, wall_top, wall)
+    cx = (minx + maxx) / 2.0
+    front_y = maxy
+    tan_h = 18.0 / lens
+    tan_v = (18.0 / aspect) / lens
+    margin = float(os.environ.get("V2_MARGIN", "1.06"))
+    corners = []
+    for x in (fit_minx - 0.05, fit_maxx + 0.05):
+        for y in (miny, maxy + 0.05):
+            for z in (0.0, maxz + 0.08):
+                corners.append(mathutils.Vector((x, y, z)))
+    zlo_f, zhi_f = -0.02, maxz + 0.06
+
+    def place(d):
+        """Camera d metres in front of the fronts, skewed, aimed level at the run centre."""
+        loc = mathutils.Vector((cx + skew_side * d * math.tan(skew), front_y + d, eye))
+        tgt = mathutils.Vector((cx, (miny + maxy) / 2.0, eye))
+        return loc, tgt
+
+    def fits(d):
+        loc, tgt = place(d)
+        fwd_v = (tgt - loc).normalized()
+        right_v = fwd_v.cross(mathutils.Vector((0.0, 0.0, 1.0))).normalized()
+        for p in corners:
+            rel = p - loc
+            depth = rel.dot(fwd_v)
+            if depth <= 0.05 or abs(rel.dot(right_v)) > depth * tan_h / margin:
+                return False
+        # vertical: lens shift can recentre, but the frame must be tall enough
+        near = min((p - loc).dot(fwd_v) for p in corners)
+        if (zhi_f - zlo_f) > 2.0 * near * tan_v / margin:
+            return False
+        return True
+
+    d = stand
+    while not fits(d) and d < 20.0:
+        d += 0.05
+    cam_loc, target = place(d)
+    # lens shift: centre the frame vertically on floor .. just above the uppers, camera stays level
+    centre_z = (zlo_f + zhi_f) / 2.0
+    depth_c = (target - cam_loc).length
+    if "V2_SHIFT" in os.environ:
+        shift_y = float(os.environ["V2_SHIFT"])
+    else:
+        shift_y = ((centre_z - eye) / depth_c) * lens / 36.0
+    print(f"v2-camera loc={tuple(round(v,3) for v in cam_loc)} stand_in={(cam_loc.y - front_y) / INCH:.1f} "
+          f"eye_in={eye / INCH:.1f} skew={'right' if skew_side > 0 else 'left'} walls={wkey} lens={lens} "
+          f"shift_y={shift_y:.4f}", flush=True)
+
+    side_y0, side_y1 = side_wall_forward(wall_y0, cam_loc.y)
+    wall_mat = mat_wall("wall")
+    floor_mat = mat_floor("floor-light-oak-lvt")
+    base_mat = mat_laminate("cove-base", "#d9d5cd", 0.45, micro=0.015, coat=0.0)
+
+    def cube_m(x0, y0, z0, x1, y1, z1, mat, name):
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=((x0 + x1) / 2.0, (y0 + y1) / 2.0, (z0 + z1) / 2.0))
+        ob = bpy.context.active_object
+        ob.scale = (abs(x1 - x0), abs(y1 - y0), abs(z1 - z0))
+        ob.name = name
+        ob.data.materials.append(mat)
+        return ob
+
+    cube_m(minx - pad, miny - 0.2, -0.02, maxx + pad, side_y1 + 0.4, 0.0, floor_mat, "floor")
+    cube_m(minx - pad, wall_y0, 0.0, maxx + pad, wall_y1, wall_top, wall_mat, "back-wall")
+    bh, bt = 4.0 * INCH, 0.125 * 2 * INCH
     if left_span:
-        cube_m(left_span[0], side_y0, 0.0, left_span[1], side_y1, wall_top, side_wall)
+        cube_m(left_span[0], side_y0, 0.0, left_span[1], side_y1, wall_top, wall_mat, "left-wall")
+        b = cube_m(left_span[1], side_y0, 0.0, left_span[1] + bt, side_y1, bh, base_mat, "left-cove-base")
+        add_bevel(b, 0.03 * INCH, 2)
     if right_span:
-        cube_m(right_span[0], side_y0, 0.0, right_span[1], side_y1, wall_top, side_wall)
-    bpy.ops.object.camera_add(location=cam_loc)
+        cube_m(right_span[0], side_y0, 0.0, right_span[1], side_y1, wall_top, wall_mat, "right-wall")
+        b = cube_m(right_span[0] - bt, side_y0, 0.0, right_span[0], side_y1, bh, base_mat, "right-cove-base")
+        add_bevel(b, 0.03 * INCH, 2)
+    # ceiling, well above the frame, to bounce the overhead fill
+    ceil_mat = mat_wall("ceiling")
+    cube_m(minx - pad, miny - 0.2, wall_top, maxx + pad, side_y1 + 0.4, wall_top + 0.05, ceil_mat, "ceiling")
+
+    bpy.ops.object.camera_add(location=tuple(cam_loc))
     cam = bpy.context.active_object
-    cam.data.lens = 32
+    cam.data.lens = lens
     cam.data.sensor_width = 36
-    if hasattr(cam.data, "sensor_fit"):
-        cam.data.sensor_fit = "HORIZONTAL"
+    cam.data.sensor_fit = "HORIZONTAL"
     cam.data.clip_start = 0.02
     cam.data.clip_end = 200.0
-    _aim_camera(cam, cam_loc, target)
+    # Baseline orientation: image-right is world +X (the old to_track_quat mirrored the run).
+    _aim_camera(cam, tuple(cam_loc), tuple(target))
+    cam.data.shift_y = shift_y
     scene.camera = cam
 
-    # Low amber sun from the right-front. Half the version-6 level is the
-    # exposure above. These colours are sunset, not white.
-    sun_from, aim_at = raking_sun(minx, maxx, miny, maxy, minz, maxz)
-    bpy.ops.object.empty_add(type="PLAIN_AXES", location=aim_at)
-    aim = bpy.context.active_object
-    bpy.ops.object.light_add(type="SUN", location=sun_from)
-    sun = bpy.context.active_object
-    sun.data.energy = 2.0
-    sun.data.color = (1.0, 0.42, 0.08)
-    if hasattr(sun.data, "angle"):
-        sun.data.angle = 0.10
-    _track(sun, aim)
-
-    bpy.ops.object.light_add(type="AREA", location=(maxx + 1.2, maxy + 0.6,
-                                                    minz + (maxz - minz) * 0.45))
-    window = bpy.context.active_object
-    window.data.energy = 9
-    window.data.size = max(0.8, (maxx - minx) * 0.35)
-    window.data.color = (1.0, 0.48, 0.14)
-    if hasattr(window.data, "shape"):
-        window.data.shape = "RECTANGLE"
-        window.data.size_y = max(0.5, (maxz - minz) * 0.28)
-    _track(window, aim)
-
-    bpy.ops.object.light_add(type="AREA", location=((minx + maxx) / 2.0, maxy + 1.4,
-                                                    minz + (maxz - minz) * 0.15))
-    fill = bpy.context.active_object
-    fill.data.energy = 2
-    fill.data.size = max(1.4, (maxx - minx) * 0.55)
-    fill.data.color = (1.0, 0.55, 0.22)
-    _track(fill, aim)
-
-    world = bpy.data.worlds.new("Kitchen")
+    # lighting
+    run_c = mathutils.Vector((cx, (miny + maxy) / 2.0, 1.1))
+    key_k = float(os.environ.get("V2_KEY", "900"))
+    # window key from front-left, high, large and soft
+    key_loc = (minx - 2.6, maxy + 3.4, 2.9)
+    area_light(bpy, "window-key", key_loc, (cx + 0.2, miny, 1.0), 3.2, 2.4, key_k, 5700)
+    fill_k = float(os.environ.get("V2_FILL", "120"))
+    area_light(bpy, "ceiling-fill", (cx + 0.3, maxy + 1.6, wall_top - 0.03), (cx, maxy + 1.6, 0.0),
+               3.0, 2.0, fill_k, 4500)
+    led_w = float(os.environ.get("V2_LED", "14"))
+    for i, (x0, x1, y0, y1, z0) in enumerate(uppers):
+        # tuck just under the upper bottom, toward its front edge, aimed down and slightly back
+        ly = y1 - 0.035
+        lz = z0 - 0.006
+        area_light(bpy, f"under-led-{i}", ((x0 + x1) / 2.0, ly, lz),
+                   ((x0 + x1) / 2.0, ly - 0.12, 0.85), max(0.1, (x1 - x0) - 0.06), 0.025,
+                   led_w * max(0.1, (x1 - x0)), 3000)
+    world = bpy.data.worlds.new("Room")
     scene.world = world
     world.use_nodes = True
     bg = world.node_tree.nodes.get("Background")
     if bg:
-        bg.inputs[0].default_value = (0.90, 0.42, 0.14, 1.0)
-        bg.inputs[1].default_value = 0.012
-    if hasattr(scene.cycles, "use_fast_gi"):
-        scene.cycles.use_fast_gi = True
-        if hasattr(scene.cycles, "fast_gi_method"):
-            try:
-                scene.cycles.fast_gi_method = "ADD"
-            except Exception:
-                pass
-        lighting = getattr(world, "light_settings", None)
-        if lighting is not None and hasattr(lighting, "distance"):
-            lighting.distance = 0.10
-    if hasattr(scene.cycles, "sample_clamp_indirect"):
-        scene.cycles.sample_clamp_indirect = 0.0
-    if hasattr(scene.cycles, "blur_glossy"):
-        scene.cycles.blur_glossy = 0.0
+        bg.inputs[0].default_value = (*kelvin(6000), 1.0)
+        bg.inputs[1].default_value = float(os.environ.get("V2_WORLD", "0.35"))
 
-    print(f"cabcad-render version {SCRIPT_VERSION} samples {samples} {width}x{height} cpu",
-          flush=True)
+    print(f"v2-render samples {samples} {width}x{height} cpu uppers {len(uppers)}", flush=True)
     bpy.ops.render.render(write_still=True)
-    print(f"cabcad-render wrote {out_path}", flush=True)
+    print(f"v2-render wrote {out_path}", flush=True)
 
 
 if __name__ == "__main__":

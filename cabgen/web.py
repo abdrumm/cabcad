@@ -1355,6 +1355,7 @@ def _run_fields(view: dict) -> str:
 <button type="submit" class="ghost" formaction="/ar" title="Build the job for AR on a phone (iPhone and Android)">AR view</button>
 <button type="submit" class="ghost" formaction="/email-ar" title="Write a draft email to Brook with the AR files (USDZ and GLB) and open the folder. Nothing is sent.">Email AR to me</button>
 <button type="submit" class="ghost" formaction="/photo" formtarget="_blank" title="Photorealistic still of this design. Opens in a new tab and can take several minutes. It does not run when you only change the form.">Photorealistic view</button>
+<button type="submit" class="ghost" formaction="/step" title="STEP file of the full cabinet run: every part a clean solid with flat planar faces (rounded microwave-shelf corners are true rounds), named by the job number, for Fusion 360 or any CAD program">STEP</button>
 </div>
 </header>
 <section class="jobline" aria-label="Job">
@@ -1787,6 +1788,30 @@ def _shelf_check(form: dict) -> dict:
             "total": round(price * pl.count, 2) if price is not None else None,
             "positions": [f"{x:g}" for x in pl.positions],
             "flags": sheet_requirements(sh, pl), "warnings": pl.warnings + pl.notes}
+
+
+def _handle_run_step(form: dict, out_dir: Path) -> tuple[bytes | None, str, str]:
+    """Full-run STEP download: (bytes, download name, error page). Named by the job number."""
+    from .client_sheet import load_job
+    from .kitchen import KitchenError
+    from .run_step import write_run_step
+
+    view = group_view(form)
+    try:
+        settings = group_settings(form)
+        cabinets = parse_group(form)
+    except KitchenError as exc:
+        return None, "", _run_page(view, error=str(exc))
+    out_dir.mkdir(parents=True, exist_ok=True)
+    sheet = out_dir / "step-run.csv"
+    sheet.write_text(group_sheet(cabinets, settings), encoding="utf-8")
+    try:
+        job = load_job(sheet, name=str(form.get("job") or "Cabinet group"))
+        job_no = str(form.get("job_no") or (job.settings or {}).get("job_no") or "")
+        path, _stats = write_run_step(job, out_dir, job_no)
+    except (KitchenError, OSError, ValueError) as exc:
+        return None, "", _run_page(view, error=f"STEP: {exc}")
+    return path.read_bytes(), path.name, ""
 
 
 def _handle_photo(form: dict, out_dir: Path) -> tuple[bytes | None, str]:
@@ -2249,6 +2274,13 @@ def _make_handler(out_dir: Path, host: str = "127.0.0.1", port: int = 8777):
                     self._page(page)
                 else:
                     self._send(pdf, "application/pdf")
+                return
+            if path == "/step":
+                body, fname, page = _handle_run_step(form, out_dir)
+                if body is None:
+                    self._page(page)
+                else:
+                    self._send(body, "model/step", filename=fname)
                 return
             if path == "/photo":
                 body, page = _handle_photo(form, out_dir)
